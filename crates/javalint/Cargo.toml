@@ -1,0 +1,18 @@
+[package]
+name = "javalint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "javalint"
+path = "src/main.rs"
+
+[dependencies]
+javalint-core = { path = "../javalint-core" }
+javalint-java = { path = "../javalint-java" }
+javalint-rules = { path = "../javalint-rules" }
+anyhow.workspace = true
+clap.workspace = true
+ignore.workspace = true
+rayon.workspace = true

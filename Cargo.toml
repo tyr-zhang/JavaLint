@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/javalint-java",
+    "crates/javalint-core",
+    "crates/javalint-rules",
+    "crates/javalint",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+tree-sitter = "0.23"
+tree-sitter-java = "0.23"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+ignore = "0.4"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
