@@ -71,6 +71,41 @@ pub fn is_lowercase_segment(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())
 }
 
+/// Whether the node's `modifiers` child contains any annotation whose
+/// simple name (last dot-segment, before `(`) matches one of `names`.
+pub fn has_any_annotation(node: Node<'_>, text: &str, names: &[&str]) -> bool {
+    let Some(mods) = child(node, "modifiers") else {
+        return false;
+    };
+    let mut cursor = mods.walk();
+    let mut found = false;
+    for m in mods.children(&mut cursor) {
+        if m.kind() == "marker_annotation" || m.kind() == "annotation" {
+            let raw = &text[m.byte_range()];
+            let name = raw.trim_start_matches('@');
+            let name = name.split(['(', ' ', '\t']).next().unwrap_or("");
+            let simple = name.rsplit('.').next().unwrap_or(name);
+            if names.contains(&simple) {
+                found = true;
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// Walks up from `node` to the nearest enclosing `class_declaration`.
+pub fn enclosing_class<'tree>(node: Node<'tree>) -> Option<Node<'tree>> {
+    let mut current = node.parent();
+    while let Some(n) = current {
+        if n.kind() == "class_declaration" {
+            return Some(n);
+        }
+        current = n.parent();
+    }
+    None
+}
+
 /// Number of word-boundary occurrences of `word` in `text` starting at
 /// byte offset `from`. A word boundary is a non-identifier character
 /// (letters, digits, `_`, `$` count as identifier characters).

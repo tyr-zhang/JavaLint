@@ -72,6 +72,16 @@ fn main() -> ExitCode {
     }
 }
 
+fn expand_csv(values: &[String]) -> Vec<String> {
+    values
+        .iter()
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn run(cli: Cli) -> Result<ExitCode> {
     if cli.init {
         return init_config();
@@ -100,14 +110,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let (config_path, file) = discover::config_for(&targets)?.unwrap_or_default();
 
     let select: Vec<String> = if !cli.select.is_empty() {
-        cli.select.clone()
+        expand_csv(&cli.select)
     } else if file.select.is_empty() {
         vec!["recommended".to_string()]
     } else {
         file.select.clone()
     };
-    let mut ignore = file.ignore.clone();
-    ignore.extend(cli.ignore.iter().cloned());
+    let mut ignore = expand_csv(&file.ignore);
+    ignore.extend(expand_csv(&cli.ignore));
 
     let resolved = config::resolve(&select, &ignore, &file.rules, &all)
         .with_context(|| format!("in {}", config_path.display()))?;
@@ -124,15 +134,38 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let engine = Arc::new(Engine::new(all));
     let settings = Arc::new(settings);
 
-    let results: Vec<(PathBuf, Vec<javalint_core::Violation>)> = files
+    let outcomes: Vec<(
+        PathBuf,
+        Result<Vec<javalint_core::Violation>, std::io::Error>,
+    )> = files
         .into_par_iter()
-        .filter_map(|path| {
-            let source = javalint_java::SourceFile::read(&path).ok()?;
-            let parsed = javalint_java::parse(&source);
-            let violations = engine.run(&source, &parsed, &settings);
-            Some((path, violations))
+        .map(|path| {
+            let result = std::fs::read_to_string(&path).map(|text| {
+                let source = javalint_java::SourceFile::new(path.clone(), text);
+                let parsed = javalint_java::parse(&source);
+                engine.run(&source, &parsed, &settings)
+            });
+            (path, result)
         })
         .collect();
+
+    let mut results = Vec::new();
+    let mut unreadable = Vec::new();
+    for (path, outcome) in outcomes {
+        match outcome {
+            Ok(violations) => results.push((path, violations)),
+            Err(err) => unreadable.push((path, err)),
+        }
+    }
+    if !unreadable.is_empty() {
+        eprintln!(
+            "javalint: {} file(s) could not be read as UTF-8 and were skipped:",
+            unreadable.len()
+        );
+        for (path, err) in &unreadable {
+            eprintln!("  {} ({})", path.display(), err);
+        }
+    }
 
     let results: Vec<_> = results.into_iter().filter(|(_, v)| !v.is_empty()).collect();
     let rendered: Vec<(&Path, Vec<javalint_core::Violation>)> = results

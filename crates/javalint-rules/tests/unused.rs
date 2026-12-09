@@ -44,6 +44,15 @@ fn unused_private_field() {
         unused_rules(),
         "class Cache {\n    int hits() { return hitCount; }\n    private int hitCount;\n}\n",
     );
+    // Lombok-generated accessors count as usage.
+    common::expect_clean(
+        unused_rules(),
+        "import lombok.Data;\n\n@Data\nclass Po {\n    private Long id;\n}\n",
+    );
+    common::expect_clean(
+        unused_rules(),
+        "class Po {\n    @Getter\n    private Long id;\n}\n",
+    );
     let src = "class Cache {\n    private int legacySize;\n    int capacity() { return 16; }\n}\n";
     let v = common::run_rules(unused_rules(), src);
     assert!(v.iter().any(|x| x.rule_id == "unused-private-field"));
