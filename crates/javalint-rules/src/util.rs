@@ -21,6 +21,23 @@ pub fn child<'tree>(node: Node<'tree>, kind: &str) -> Option<Node<'tree>> {
     result
 }
 
+/// Whether the node's `modifiers` child contains the given keyword kind
+/// (e.g. `"private"`, `"static"`, `"final"`).
+pub fn has_modifier(node: Node<'_>, kind: &str) -> bool {
+    let Some(mods) = child(node, "modifiers") else {
+        return false;
+    };
+    let mut cursor = mods.walk();
+    let mut found = false;
+    for m in mods.children(&mut cursor) {
+        if m.kind() == kind {
+            found = true;
+            break;
+        }
+    }
+    found
+}
+
 pub fn is_pascal_case(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
@@ -52,4 +69,45 @@ pub fn is_lowercase_segment(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())
+}
+
+/// Number of word-boundary occurrences of `word` in `text` starting at
+/// byte offset `from`. A word boundary is a non-identifier character
+/// (letters, digits, `_`, `$` count as identifier characters).
+pub fn word_occurrences_after(text: &str, from: usize, word: &str) -> usize {
+    if word.is_empty() {
+        return 0;
+    }
+    let bytes = text.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+    let wb = word.as_bytes();
+    let mut count = 0;
+    let mut i = from.min(bytes.len());
+    while i + wb.len() <= bytes.len() {
+        if &bytes[i..i + wb.len()] == wb {
+            let before_ok = i == 0 || !is_ident(bytes[i - 1]);
+            let after_idx = i + wb.len();
+            let after_ok = after_idx == bytes.len() || !is_ident(bytes[after_idx]);
+            if before_ok && after_ok {
+                count += 1;
+                i += wb.len();
+                continue;
+            }
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Occurrences of `word` in the whole text except those inside
+/// `self_range` (the declaration's own name). Usage may appear before or
+/// after a declaration in Java, so both sides count.
+pub fn word_occurrences_except(
+    text: &str,
+    self_range: std::ops::Range<usize>,
+    word: &str,
+) -> usize {
+    let before = word_occurrences_after(&text[..self_range.start], 0, word);
+    let after = word_occurrences_after(text, self_range.end, word);
+    before + after
 }
