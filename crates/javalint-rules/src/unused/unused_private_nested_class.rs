@@ -2,7 +2,6 @@
 
 use javalint_core::{rule_meta, Pass, RawFinding, Rule, RuleContext};
 
-
 const DOCS: &str = r#"
 # unused-private-nested-class
 

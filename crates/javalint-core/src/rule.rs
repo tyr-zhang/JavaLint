@@ -125,6 +125,30 @@ impl RuleOptions<'_> {
             .to_string()
     }
 
+    /// Reads a list of strings from either a TOML array or a comma-separated
+    /// string; falls back to splitting `default` on commas.
+    pub fn string_list(&self, key: &str, default: &str) -> Vec<String> {
+        match self.0.get(key) {
+            Some(toml::Value::Array(items)) => items
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(str::to_string)
+                .collect(),
+            Some(toml::Value::String(s)) => s
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+            _ => default
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+        }
+    }
+
     pub fn bool(&self, key: &str, default: bool) -> bool {
         self.0.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
     }

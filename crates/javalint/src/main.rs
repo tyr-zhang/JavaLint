@@ -2,13 +2,13 @@ mod discover;
 mod render;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::{Parser, ValueEnum};
-use javalint_core::{config, Engine, RuleSettings};
+use javalint_core::{config, Engine, Rule, RuleSettings};
 use rayon::prelude::*;
 
 /// javalint: a fast Java linter.
@@ -42,15 +42,23 @@ struct Cli {
     init: bool,
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Format {
     Stylish,
+    Json,
+    Sarif,
+    Checkstyle,
 }
 
 #[derive(clap::Subcommand)]
 enum Command {
     /// List all available rules with their category and default severity.
     Rules,
+    /// Generate markdown documentation pages for all rules.
+    GenDocs {
+        /// Directory to write <rule-id>.md pages and index.md into.
+        output_dir: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -71,9 +79,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
 
     let all = javalint_rules::all_rules();
 
-    if let Some(Command::Rules) = cli.command {
-        list_rules(&all);
-        return Ok(ExitCode::SUCCESS);
+    match &cli.command {
+        Some(Command::Rules) => {
+            list_rules(&all);
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some(Command::GenDocs { output_dir }) => {
+            gen_docs(&all, output_dir)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        None => {}
     }
 
     let targets: Vec<PathBuf> = if cli.paths.is_empty() {
@@ -82,11 +97,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         cli.paths.clone()
     };
 
-    let config = discover::config_for(&targets)?;
-    let (config_path, file) = match config {
-        Some(found) => found,
-        None => (PathBuf::new(), javalint_core::ConfigFile::default()),
-    };
+    let (config_path, file) = discover::config_for(&targets)?.unwrap_or_default();
 
     let select: Vec<String> = if !cli.select.is_empty() {
         cli.select.clone()
@@ -107,8 +118,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         eprintln!("javalint: no .java files found under the given targets");
         return Ok(ExitCode::SUCCESS);
     }
-
     let file_count = files.len();
+
+    let metas: Vec<&'static javalint_core::RuleMeta> = all.iter().map(|r| r.meta()).collect();
     let engine = Arc::new(Engine::new(all));
     let settings = Arc::new(settings);
 
@@ -123,19 +135,45 @@ fn run(cli: Cli) -> Result<ExitCode> {
         .collect();
 
     let results: Vec<_> = results.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-    let rendered: Vec<(&std::path::Path, Vec<javalint_core::Violation>)> = results
+    let rendered: Vec<(&Path, Vec<javalint_core::Violation>)> = results
         .iter()
         .map(|(p, v)| (p.as_path(), v.clone()))
         .collect();
-    let (errors, warnings) = render::Stylish::new().render(&rendered);
 
-    println!(
-        "Checked {} file{} with {} rule{}.",
-        file_count,
-        if file_count == 1 { "" } else { "s" },
-        engine.rule_count(),
-        if engine.rule_count() == 1 { "" } else { "s" },
-    );
+    let (errors, warnings) = match cli.format {
+        Format::Stylish => render::stylish(&rendered),
+        _ => {
+            let count = |s: javalint_core::Severity| {
+                rendered
+                    .iter()
+                    .flat_map(|(_, v)| v.iter())
+                    .filter(|v| v.severity == s)
+                    .count()
+            };
+            let summary = render::Summary {
+                files_checked: file_count,
+                errors: count(javalint_core::Severity::Error),
+                warnings: count(javalint_core::Severity::Warning),
+            };
+            match cli.format {
+                Format::Json => render::json(&rendered, &summary),
+                Format::Sarif => render::sarif(&rendered, &metas),
+                Format::Checkstyle => render::checkstyle(&rendered),
+                Format::Stylish => unreachable!("handled above"),
+            }
+            (summary.errors, summary.warnings)
+        }
+    };
+
+    if cli.format == Format::Stylish {
+        println!(
+            "Checked {} file{} with {} rule{}.",
+            file_count,
+            if file_count == 1 { "" } else { "s" },
+            engine.rule_count(),
+            if engine.rule_count() == 1 { "" } else { "s" },
+        );
+    }
 
     let fail = errors > 0 || (cli.strict && warnings > 0);
     Ok(if fail {
@@ -145,7 +183,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     })
 }
 
-fn list_rules(all: &[Arc<dyn javalint_core::Rule>]) {
+fn list_rules(all: &[Arc<dyn Rule>]) {
     let header = format!(
         "{:<32} {:<11} {:<8} {}",
         "RULE", "CATEGORY", "SEVERITY", "DESCRIPTION"
@@ -163,6 +201,46 @@ fn list_rules(all: &[Arc<dyn javalint_core::Rule>]) {
     }
 }
 
+fn gen_docs(all: &[Arc<dyn Rule>], output_dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(output_dir)?;
+    let mut index = String::from("# Rules\n\n");
+    for category in [
+        javalint_core::Category::Naming,
+        javalint_core::Category::Style,
+        javalint_core::Category::Design,
+        javalint_core::Category::Errorprone,
+        javalint_core::Category::Unused,
+    ] {
+        index.push_str(&format!(
+            "## {}\n\n| Rule | Severity | Description |\n|---|---|---|\n",
+            category.name()
+        ));
+        for rule in all.iter().filter(|r| r.meta().category == category) {
+            let meta = rule.meta();
+            let doc = meta.docs.trim();
+            std::fs::write(
+                output_dir.join(format!("{}.md", meta.id)),
+                format!("{doc}\n"),
+            )?;
+            index.push_str(&format!(
+                "| [`{}`]({}.md) | {} | {} |\n",
+                meta.id,
+                meta.id,
+                meta.default_severity.label(),
+                meta.description
+            ));
+        }
+        index.push('\n');
+    }
+    std::fs::write(output_dir.join("index.md"), index)?;
+    println!(
+        "Generated {} rule docs in {}",
+        all.len(),
+        output_dir.display()
+    );
+    Ok(())
+}
+
 fn init_config() -> Result<ExitCode> {
     let dir = PathBuf::from(javalint_core::config::CONFIG_DIR);
     let path = dir.join(javalint_core::config::CONFIG_FILE);
@@ -173,7 +251,7 @@ fn init_config() -> Result<ExitCode> {
     std::fs::write(
         &path,
         r#"# javalint configuration
-# Docs: https://github.com/your-org/javalint
+# Docs: https://github.com/tyrzhang/JavaLint
 
 # Presets: "recommended". Entries may also be category names
 # (naming, style, design, errorprone, unused) or rule IDs.

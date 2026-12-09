@@ -1,0 +1,114 @@
+# javalint
+
+A fast Java linter written in Rust, combining the two rule families familiar
+from Checkstyle (style and convention checking) and PMD (defect and design
+checking). One binary, no JVM required.
+
+```text
+src/main/java/com/acme/OrderService.java
+  66:37   error   Empty catch block: handle the exception or rethrow it.  empty-catch
+ 120:9    warning Import out of order: import java.util.List; ...         import-order
+
+✖ 2 problems (1 error, 1 warning)
+Checked 379 files with 25 rules.
+```
+
+## Why javalint
+
+- **Fast**: a full run over a 379-file project takes ~1 second, in parallel.
+- **One static binary**: no JVM, no plugin downloads, no classpath.
+- **Two rule families**: style/convention (Checkstyle-flavored) and
+  defect/design (PMD-flavored), unified under one configuration.
+- **Error-tolerant**: files that do not parse report a `syntax-error`
+  violation instead of crashing the run.
+
+## Install
+
+```bash
+cargo install javalint        # from crates.io (once published)
+# or download a prebuilt binary from GitHub Releases
+```
+
+Supported platforms: macOS (arm64, x86_64), Linux (x86_64).
+
+## Usage
+
+```bash
+javalint                              # check the current directory
+javalint src/                         # check specific targets
+javalint --strict                     # fail on warnings too
+javalint --format json src/           # machine-readable output
+javalint --format sarif src/          # GitHub code scanning (SARIF 2.1.0)
+javalint --format checkstyle src/     # Checkstyle XML for CI/IDE integration
+javalint --ignore naming --select errorprone   # flag overrides
+javalint rules                        # list all rules
+javalint --init                       # scaffold .javalint/javalint.toml
+javalint gen-docs docs/rules          # generate rule documentation pages
+```
+
+Exit codes: `0` clean (warnings allowed), `1` error-severity violations
+found (or any violation with `--strict`), `2` tool error.
+
+## Configuration
+
+javalint discovers `.javalint/javalint.toml` by walking up from the target
+path; the nearest one applies. Without a config file, the `recommended`
+preset is used.
+
+```toml
+# .javalint/javalint.toml
+select = ["recommended"]        # preset, category names, or rule IDs
+ignore = ["line-too-long"]      # disable rules or categories
+
+[rules.line-too-long]           # per-rule overrides and options
+max = 100
+
+[rules.empty-catch]
+severity = "warning"
+```
+
+Severities are `error` (fails CI), `warning` (reported, does not fail), and
+`off` (disables the rule). A non-off severity in `[rules.<id>]` enables a
+rule that is not selected.
+
+## Suppression
+
+```java
+// javalint-disable-next-line empty-catch  (best-effort cleanup)
+try {
+    cleanup();
+} catch (IOException e) {
+}
+
+/* javalint-disable-file */   // silences the whole file
+```
+
+## Rules
+
+25 rules in 5 categories: `naming`, `style`, `design`, `errorprone`,
+`unused`. See [docs/rules/index.md](docs/rules/index.md) for the full list
+with examples.
+
+## Java version support
+
+javalint parses Java 8 through Java 21 syntax (records, sealed classes,
+switch patterns, text blocks, unnamed variables) with a single grammar; see
+[ADR 0001](docs/adr/0001-tree-sitter-java-syntax-level.md) for the frontend
+decision.
+
+## Development
+
+```bash
+cargo test --workspace                    # run all tests
+cargo clippy --all-targets -- -D warnings # lint the linter
+cargo fmt --all --check                   # formatting
+```
+
+Adding a rule: one module under `crates/javalint-rules/src/<category>/`, a
+`DOCS` const with bad/good examples, pass/fail test cases, and registration
+in the category's `rules()` list. See `CONTRIBUTING` conventions encoded in
+the existing rules.
+
+## License
+
+MIT

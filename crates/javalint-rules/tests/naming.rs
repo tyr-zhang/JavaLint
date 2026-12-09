@@ -52,6 +52,14 @@ fn constant_names() {
 }
 
 #[test]
+fn logger_constants_are_exempt() {
+    common::expect_clean(
+        naming_rules(),
+        "class Config {\n    private static final Logger logger = LoggerFactory.getLogger(Config.class);\n    private static final long serialVersionUID = 1L;\n}\n",
+    );
+}
+
+#[test]
 fn local_variable_names() {
     common::expect_clean(
         naming_rules(),
