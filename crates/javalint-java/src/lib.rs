@@ -2,6 +2,7 @@
 //! swap-friendly API (see ADR 0001).
 
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use tree_sitter::{Node, Parser, Tree};
@@ -44,6 +45,12 @@ impl SourceFile {
 
     /// 1-based line text, without the trailing newline.
     pub fn line_text(&self, line: usize) -> &str {
+        let range = self.line_range(line);
+        self.text[range.start..range.end.min(self.text.len())].trim_end_matches('\r')
+    }
+
+    /// 1-based byte range of a line, excluding the newline.
+    pub fn line_range(&self, line: usize) -> Range<usize> {
         let idx = line.saturating_sub(1);
         let start = self.line_starts[idx];
         let end = if idx + 1 < self.line_starts.len() {
@@ -51,7 +58,12 @@ impl SourceFile {
         } else {
             self.text.len()
         };
-        self.text[start..end.min(self.text.len())].trim_end_matches('\r')
+        start..end.min(self.text.len())
+    }
+
+    /// Total number of lines.
+    pub fn line_count(&self) -> usize {
+        self.line_starts.len()
     }
 }
 
