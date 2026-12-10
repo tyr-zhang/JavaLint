@@ -57,20 +57,19 @@ impl Rule for SqlInjectionConcat {
 
     fn check(&self, ctx: &RuleContext<'_, '_>) -> Vec<RawFinding> {
         let node = ctx.node.expect("method_invocation node");
-        let text = &ctx.text()[node.byte_range()];
-        let is_sink = SINKS.iter().any(|s| {
-            let marker = format!(".{s}(");
-            text.contains(&marker) || text.trim_start().starts_with(s)
-        });
-        if !is_sink {
+        let text = ctx.text();
+        let Some(name) = crate::util::invoked_name(node, text) else {
+            return vec![];
+        };
+        if !SINKS.contains(&name) {
             return vec![];
         }
         // An argument containing a `+` outside a string literal means
         // concatenation; a rough but low-noise heuristic.
-        let Some(open) = text.find('(') else {
+        let Some(args_node) = crate::util::arguments_of(node) else {
             return vec![];
         };
-        let args = &text[open..];
+        let args = &text[args_node.byte_range()];
         let mut concat_outside_string = false;
         let mut in_string = false;
         for c in args.chars() {

@@ -120,3 +120,22 @@ fn security_preset_resolves() {
         presets().get("security").unwrap().len()
     );
 }
+
+#[test]
+fn chained_calls_report_exactly_once() {
+    // `executeQuery(...).next()` and `getInstance("MD5").digest(...)`:
+    // the outer call's TEXT contains the inner sink, but only the inner
+    // sink itself is the finding — no duplicates.
+    let src = "class A {\n    void m(java.sql.Statement s, String p) throws Exception {\n        return s.executeQuery(\"SELECT * FROM t WHERE p='\" + p + \"'\").next();\n    }\n}\n";
+    let v = common::run_rules(security_rules(), src);
+    let sql: Vec<&_> = v
+        .iter()
+        .filter(|x| x.rule_id == "sql-injection-concat")
+        .collect();
+    assert_eq!(sql.len(), 1, "must report once, got {v:#?}");
+
+    let src2 = "class A {\n    String m(String s) throws Exception {\n        return new String(java.security.MessageDigest.getInstance(\"MD5\").digest(s.getBytes()));\n    }\n}\n";
+    let v2 = common::run_rules(security_rules(), src2);
+    let weak: Vec<&_> = v2.iter().filter(|x| x.rule_id == "weak-hash").collect();
+    assert_eq!(weak.len(), 1, "must report once, got {v2:#?}");
+}

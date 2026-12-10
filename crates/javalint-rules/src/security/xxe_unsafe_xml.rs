@@ -54,11 +54,10 @@ impl Rule for XxeUnsafeXml {
 
     fn check(&self, ctx: &RuleContext<'_, '_>) -> Vec<RawFinding> {
         let node = ctx.node.expect("method_invocation node");
-        let text = &ctx.text()[node.byte_range()];
-        let is_parser_call = PARSER_METHODS
-            .iter()
-            .any(|m| text.contains(&format!(".{m}(")));
-        if !is_parser_call {
+        let Some(name) = crate::util::invoked_name(node, ctx.text()) else {
+            return vec![];
+        };
+        if !PARSER_METHODS.contains(&name) {
             return vec![];
         }
         // Look upward for the enclosing method; if the method never mentions

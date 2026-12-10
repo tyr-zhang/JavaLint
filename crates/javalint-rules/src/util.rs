@@ -146,3 +146,30 @@ pub fn word_occurrences_except(
     let after = word_occurrences_after(text, self_range.end, word);
     before + after
 }
+
+/// The name of the invoked method: the identifier immediately preceding
+/// the argument list. Robust against nested/chained calls, unlike text
+/// substring matching (`.executeQuery(...).next()` must not re-match).
+pub fn invoked_name<'a>(node: Node<'_>, text: &'a str) -> Option<&'a str> {
+    let mut cursor = node.walk();
+    let children: Vec<_> = node.children(&mut cursor).collect();
+    for pair in children.windows(2) {
+        if pair[1].kind() == "argument_list" && pair[0].kind() == "identifier" {
+            return Some(&text[pair[0].byte_range()]);
+        }
+    }
+    None
+}
+
+/// The argument_list child of a method invocation, if any.
+pub fn arguments_of<'tree>(node: Node<'tree>) -> Option<Node<'tree>> {
+    let mut cursor = node.walk();
+    let mut result = None;
+    for c in node.children(&mut cursor) {
+        if c.kind() == "argument_list" {
+            result = Some(c);
+            break;
+        }
+    }
+    result
+}

@@ -41,11 +41,17 @@ impl Rule for WeakHash {
 
     fn check(&self, ctx: &RuleContext<'_, '_>) -> Vec<RawFinding> {
         let node = ctx.node.expect("method_invocation node");
-        let text = &ctx.text()[node.byte_range()];
-        if !text.contains("getInstance") {
+        let text = ctx.text();
+        let Some(name) = crate::util::invoked_name(node, text) else {
+            return vec![];
+        };
+        if name != "getInstance" {
             return vec![];
         }
-        if WEAK_HASHES.iter().any(|h| text.contains(h)) {
+        let args = crate::util::arguments_of(node)
+            .map(|a| &text[a.byte_range()])
+            .unwrap_or("");
+        if WEAK_HASHES.iter().any(|h| args.contains(h)) {
             vec![RawFinding::at_node(
                 node,
                 "Weak hash algorithm (MD5/SHA-1); use SHA-256 or a password-specific KDF.",

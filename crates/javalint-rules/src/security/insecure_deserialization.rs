@@ -45,8 +45,8 @@ impl Rule for InsecureDeserialization {
 
     fn check(&self, ctx: &RuleContext<'_, '_>) -> Vec<RawFinding> {
         let node = ctx.node.expect("method_invocation node");
-        let text = &ctx.text()[node.byte_range()];
-        if text.contains(".readObject(") {
+        let name = crate::util::invoked_name(node, ctx.text());
+        if name == Some("readObject") {
             vec![RawFinding::at_node(
                 node,
                 "Deserializing with readObject() is unsafe for untrusted input; use a validated data format or ObjectInputFilter.",

@@ -43,18 +43,25 @@ impl Rule for WeakEncryption {
 
     fn check(&self, ctx: &RuleContext<'_, '_>) -> Vec<RawFinding> {
         let node = ctx.node.expect("method_invocation node");
-        let text = &ctx.text()[node.byte_range()];
-        // Cipher.getInstance("...") — the transformation is the argument.
-        if !text.contains("getInstance") {
+        let text = ctx.text();
+        let Some(name) = crate::util::invoked_name(node, text) else {
+            return vec![];
+        };
+        if name != "getInstance" {
             return vec![];
         }
-        let Some(open) = text.find('"') else {
+        // The transformation is the first string literal in the arguments.
+        let Some(args_node) = crate::util::arguments_of(node) else {
             return vec![];
         };
-        let Some(close) = text[open + 1..].find('"') else {
+        let args = &text[args_node.byte_range()];
+        let Some(open) = args.find('"') else {
             return vec![];
         };
-        let transformation = &text[open + 1..open + 1 + close];
+        let Some(close) = args[open + 1..].find('"') else {
+            return vec![];
+        };
+        let transformation = &args[open + 1..open + 1 + close];
         let weak = (transformation == "AES") // bare AES defaults to ECB
             || WEAK_MARKERS.iter().any(|m| transformation.contains(m));
         if weak {
