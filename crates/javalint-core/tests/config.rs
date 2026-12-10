@@ -50,6 +50,7 @@ fn recommended_enables_everything_at_default_severity() {
         &[],
         &BTreeMap::new(),
         &registry(),
+        &BTreeMap::new(),
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy", "style-dummy"]);
@@ -58,15 +59,22 @@ fn recommended_enables_everything_at_default_severity() {
 
 #[test]
 fn empty_select_defaults_to_recommended() {
-    let r = javalint_core::config::resolve(&[], &[], &BTreeMap::new(), &registry()).unwrap();
+    let r =
+        javalint_core::config::resolve(&[], &[], &BTreeMap::new(), &registry(), &BTreeMap::new())
+            .unwrap();
     assert_eq!(ids(&r).len(), 2);
 }
 
 #[test]
 fn category_select_enables_only_that_category() {
-    let r =
-        javalint_core::config::resolve(&["style".to_string()], &[], &BTreeMap::new(), &registry())
-            .unwrap();
+    let r = javalint_core::config::resolve(
+        &["style".to_string()],
+        &[],
+        &BTreeMap::new(),
+        &registry(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(ids(&r), vec!["style-dummy"]);
 }
 
@@ -77,6 +85,7 @@ fn unknown_select_entry_is_a_config_error() {
         &[],
         &BTreeMap::new(),
         &registry(),
+        &BTreeMap::new(),
     )
     .err()
     .expect("expected a config error");
@@ -90,6 +99,7 @@ fn ignore_removes_rules_and_categories() {
         &["style".to_string()],
         &BTreeMap::new(),
         &registry(),
+        &BTreeMap::new(),
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy"]);
@@ -106,8 +116,14 @@ fn override_can_disable_enable_and_escalate() {
             options: Default::default(),
         },
     );
-    let r = javalint_core::config::resolve(&["recommended".to_string()], &[], &rules, &registry())
-        .unwrap();
+    let r = javalint_core::config::resolve(
+        &["recommended".to_string()],
+        &[],
+        &rules,
+        &registry(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(ids(&r), vec!["style-dummy"]);
 
     // non-off severity enables an unselected rule
@@ -119,8 +135,14 @@ fn override_can_disable_enable_and_escalate() {
             options: Default::default(),
         },
     );
-    let r =
-        javalint_core::config::resolve(&["style".to_string()], &[], &rules, &registry()).unwrap();
+    let r = javalint_core::config::resolve(
+        &["style".to_string()],
+        &[],
+        &rules,
+        &registry(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy", "style-dummy"]);
     assert_eq!(severities(&r), vec![Severity::Warning, Severity::Warning]);
 }

@@ -1,3 +1,4 @@
+pub mod boolean_pojo_no_is_prefix;
 pub mod class_name_pascal_case;
 pub mod constant_name_upper_snake;
 pub mod method_name_camel_case;
@@ -15,5 +16,6 @@ pub fn rules() -> Vec<Arc<dyn Rule>> {
         Arc::new(constant_name_upper_snake::ConstantNameUpperSnake),
         Arc::new(variable_name_camel_case::VariableNameCamelCase),
         Arc::new(package_name_lowercase::PackageNameLowercase),
+        Arc::new(boolean_pojo_no_is_prefix::BooleanPojoNoIsPrefix),
     ]
 }

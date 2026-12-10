@@ -67,16 +67,22 @@ pub struct Resolved {
     pub rules: BTreeMap<&'static str, (Arc<dyn Rule>, crate::rule::RuleSettings)>,
 }
 
+/// Named rule bundles a config can select (e.g. `alibaba`, `security`).
+/// Populated by the rules crate; core stays rule-agnostic.
+pub type Presets = BTreeMap<&'static str, Vec<&'static str>>;
+
 /// Resolves selection, ignore, and per-rule overrides into concrete settings.
 ///
-/// Select entries: `recommended` (every rule), a category name, or a rule ID.
-/// `ignore` removes rules. `[rules.<id>] severity` overrides; a non-off
-/// severity enables a rule that was not selected; `off` disables.
+/// Select entries: `recommended` (every rule), a preset name, a category
+/// name, or a rule ID. `ignore` removes rules. `[rules.<id>] severity`
+/// overrides; a non-off severity enables a rule that was not selected;
+/// `off` disables.
 pub fn resolve(
     select: &[String],
     ignore: &[String],
     overrides: &BTreeMap<String, RuleEntry>,
     all_rules: &[Arc<dyn Rule>],
+    presets: &Presets,
 ) -> Result<Resolved> {
     let mut chosen: BTreeMap<&'static str, (Arc<dyn Rule>, Severity)> = BTreeMap::new();
 
@@ -95,6 +101,19 @@ pub fn resolve(
                 category if Category::parse(category).is_some() => {
                     let cat = Category::parse(category).unwrap();
                     for rule in all_rules.iter().filter(|r| r.meta().category == cat) {
+                        chosen.insert(rule.meta().id, (rule.clone(), rule.meta().default_severity));
+                    }
+                }
+                preset if presets.contains_key(preset) => {
+                    for rule_id in &presets[preset] {
+                        let rule = all_rules
+                            .iter()
+                            .find(|r| r.meta().id == *rule_id)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!(
+                                    "preset `{preset}` references unknown rule `{rule_id}`"
+                                )
+                            })?;
                         chosen.insert(rule.meta().id, (rule.clone(), rule.meta().default_severity));
                     }
                 }

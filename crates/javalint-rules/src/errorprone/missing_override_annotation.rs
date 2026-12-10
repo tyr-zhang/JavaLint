@@ -70,9 +70,7 @@ fn object_method_violation<'tree>(
         ("toString", []) => Some(true),
         _ => None,
     };
-    let Some(is_object_method) = is_object_method else {
-        return None;
-    };
+    let is_object_method = is_object_method?;
 
     let has_override = crate::util::child(method, "modifiers").is_some_and(|mods| {
         let mut mc = mods.walk();

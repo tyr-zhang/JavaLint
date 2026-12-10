@@ -1,6 +1,9 @@
+pub mod braces_required;
+pub mod comment_space;
 pub mod import_order;
 pub mod indentation_tabs;
 pub mod line_too_long;
+pub mod long_suffix_uppercase;
 pub mod missing_newline_at_eof;
 pub mod trailing_whitespace;
 
@@ -15,5 +18,8 @@ pub fn rules() -> Vec<Arc<dyn Rule>> {
         Arc::new(indentation_tabs::IndentationTabs),
         Arc::new(trailing_whitespace::TrailingWhitespace),
         Arc::new(missing_newline_at_eof::MissingNewlineAtEof),
+        Arc::new(braces_required::BracesRequired),
+        Arc::new(comment_space::CommentSpace),
+        Arc::new(long_suffix_uppercase::LongSuffixUppercase),
     ]
 }

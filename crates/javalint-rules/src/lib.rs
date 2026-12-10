@@ -24,4 +24,53 @@ pub fn all_rules() -> Vec<Arc<dyn Rule>> {
     rules
 }
 
+/// Named presets a config can `select`. `recommended` is handled separately
+/// (every rule) and is not listed here.
+///
+/// The `alibaba` preset implements the syntax-checkable items of the Alibaba
+/// Java Coding Guidelines (https://alibaba.github.io/Alibaba-Java-Coding-Guidelines/).
+/// Manual 【强制】 items map to `error` severity, 【推荐】 to `warning`, via each
+/// rule's default severity.
+pub fn presets() -> javalint_core::Presets {
+    let mut presets: javalint_core::Presets = BTreeMap::new();
+    presets.insert(
+        "alibaba",
+        vec![
+            // 命名规约
+            "class-name-pascal-case",
+            "method-name-camel-case",
+            "constant-name-upper-snake-case",
+            "variable-name-camel-case",
+            "package-name-lowercase",
+            "boolean-pojo-no-is-prefix",
+            // 格式规约
+            "line-too-long",
+            "indentation-tabs",
+            "trailing-whitespace",
+            "missing-newline-at-eof",
+            "braces-required",
+            "comment-space",
+            "long-suffix-uppercase",
+            // 控制语句
+            "deep-nesting",
+            // 异常日志
+            "empty-catch",
+            "no-catch-runtime-exception",
+            "throw-generic-exception",
+            "no-print-stack-trace",
+            // OOP
+            "equals-without-hashcode",
+            "missing-override-annotation",
+            // 其他
+            "switch-without-default",
+            "unused-import",
+            "unused-local-variable",
+            "unused-private-field",
+        ],
+    );
+    presets
+}
+
+use std::collections::BTreeMap;
+
 pub mod util;

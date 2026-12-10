@@ -7,7 +7,7 @@ pub mod rule;
 pub mod suppression;
 pub mod violation;
 
-pub use config::{discover_config, load_config, ConfigFile, Resolved, RuleEntry};
+pub use config::{discover_config, load_config, ConfigFile, Presets, Resolved, RuleEntry};
 pub use engine::Engine;
 pub use rule::{
     Category, Pass, RawFinding, Rule, RuleContext, RuleMeta, RuleOptions, RuleSettings, Severity,

@@ -91,7 +91,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
 
     match &cli.command {
         Some(Command::Rules) => {
-            list_rules(&all);
+            list_rules(&all, &javalint_rules::presets());
             return Ok(ExitCode::SUCCESS);
         }
         Some(Command::GenDocs { output_dir }) => {
@@ -119,7 +119,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let mut ignore = expand_csv(&file.ignore);
     ignore.extend(expand_csv(&cli.ignore));
 
-    let resolved = config::resolve(&select, &ignore, &file.rules, &all)
+    let presets = javalint_rules::presets();
+    let resolved = config::resolve(&select, &ignore, &file.rules, &all, &presets)
         .with_context(|| format!("in {}", config_path.display()))?;
     let settings: HashMap<&'static str, RuleSettings> = config::settings_map(&resolved);
 
@@ -216,7 +217,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     })
 }
 
-fn list_rules(all: &[Arc<dyn Rule>]) {
+fn list_rules(all: &[Arc<dyn Rule>], presets: &javalint_core::Presets) {
     let header = format!(
         "{:<32} {:<11} {:<8} {}",
         "RULE", "CATEGORY", "SEVERITY", "DESCRIPTION"
@@ -231,6 +232,14 @@ fn list_rules(all: &[Arc<dyn Rule>]) {
             meta.default_severity.label(),
             meta.description
         );
+    }
+    println!();
+    println!("Presets:");
+    println!("  recommended (all rules)");
+    let mut names: Vec<_> = presets.keys().copied().collect();
+    names.sort();
+    for name in names {
+        println!("  {} ({} rules)", name, presets[name].len());
     }
 }
 
