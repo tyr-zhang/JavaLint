@@ -53,7 +53,6 @@ pub fn presets() -> javalint_core::Presets {
             "trailing-whitespace",
             "missing-newline-at-eof",
             "braces-required",
-            "comment-space",
             "long-suffix-uppercase",
             // 控制语句
             "deep-nesting",

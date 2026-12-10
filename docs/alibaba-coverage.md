@@ -35,7 +35,7 @@ select = ["alibaba"]
 | Manual item | Rule |
 |---|---|
 | 【强制】大括号必须使用（即使单行） | `braces-required` |
-| 【强制】双斜线注释后一个空格 | `comment-space` |
+| 【强制】双斜线注释后一个空格 | 未实现（v1 移除，噪音/价值比不佳） |
 | 【强制】单行不超过 120 字符 | `line-too-long` |
 | long 字面量大写 L | `long-suffix-uppercase` |
 | (基础卫生) 缩进/行尾空白/文件末尾换行 | `indentation-tabs`, `trailing-whitespace`, `missing-newline-at-eof` |

@@ -28,22 +28,6 @@ fn braces_required() {
 }
 
 #[test]
-fn comment_space() {
-    common::expect_clean(
-        style::rules(),
-        "class A {\n    // good comment\n    int x;\n}\n",
-    );
-    common::expect_clean(
-        style::rules(),
-        "class A {\n    ////// divider\n    int x;\n}\n",
-    );
-    let src = "class A {\n    //no space\n    //   too many\n    int x;\n}\n";
-    let v = common::run_rules(style::rules(), src);
-    let ids: Vec<&str> = v.iter().map(|x| x.rule_id).collect();
-    assert_eq!(ids, vec!["comment-space", "comment-space"]);
-}
-
-#[test]
 fn long_suffix_uppercase() {
     common::expect_clean(
         style::rules(),
