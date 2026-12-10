@@ -23,7 +23,6 @@
 | [`trailing-whitespace`](trailing-whitespace.md) | warning | Lines must not end with whitespace. |
 | [`missing-newline-at-eof`](missing-newline-at-eof.md) | warning | Files must end with a newline. |
 | [`braces-required`](braces-required.md) | error | if/else/for/while/do bodies must use braces (Alibaba: mandatory). |
-| [`class-javadoc-required`](class-javadoc-required.md) | error | Classes need Javadoc with @author (Alibaba: mandatory). |
 | [`comment-space`](comment-space.md) | error | Line comments need exactly one space after // (Alibaba: mandatory). |
 | [`long-suffix-uppercase`](long-suffix-uppercase.md) | error | long literals must use an uppercase L suffix (Alibaba: mandatory). |
 

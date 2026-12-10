@@ -4,8 +4,7 @@ use javalint_rules::style;
 use std::sync::Arc;
 
 fn style_rules() -> Vec<Arc<dyn javalint_core::Rule>> {
-    // Fixtures below predate class-javadoc-required; drop it here.
-    common::without(style::rules(), "class-javadoc-required")
+    style::rules()
 }
 
 #[test]

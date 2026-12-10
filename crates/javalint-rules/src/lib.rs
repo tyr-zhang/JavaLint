@@ -67,7 +67,6 @@ pub fn presets() -> javalint_core::Presets {
             "missing-override-annotation",
             "equals-constant-first",
             "pojo-tostring-required",
-            "class-javadoc-required",
             // 并发
             "thread-pool-not-executors",
             "thread-create-directly",

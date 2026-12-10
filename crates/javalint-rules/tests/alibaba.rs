@@ -15,14 +15,11 @@ fn alibaba_rules() -> Vec<Arc<dyn javalint_core::Rule>> {
 #[test]
 fn braces_required() {
     common::expect_clean(
-        common::without(style::rules(), "class-javadoc-required"),
+        style::rules(),
         "class A {\n    void m(int x) {\n        if (x > 0) {\n            a();\n        }\n        while (x > 0) {\n            x--;\n        }\n    }\n    void a() {}\n}\n",
     );
     let src = "class A {\n    void m(int x) {\n        if (x > 0) {\n            a();\n        }\n        while (x > 0) {\n            x--;\n        }\n        for (int i = 0; i < x; i++) b();\n    }\n    void a() {}\n    void b() {}\n}\n";
-    let v = common::run_rules(
-        common::without(style::rules(), "class-javadoc-required"),
-        src,
-    );
+    let v = common::run_rules(style::rules(), src);
     assert!(
         v.iter()
             .any(|x| x.rule_id == "braces-required" && x.line == 9),
@@ -33,18 +30,15 @@ fn braces_required() {
 #[test]
 fn comment_space() {
     common::expect_clean(
-        common::without(style::rules(), "class-javadoc-required"),
+        style::rules(),
         "class A {\n    // good comment\n    int x;\n}\n",
     );
     common::expect_clean(
-        common::without(style::rules(), "class-javadoc-required"),
+        style::rules(),
         "class A {\n    ////// divider\n    int x;\n}\n",
     );
     let src = "class A {\n    //no space\n    //   too many\n    int x;\n}\n";
-    let v = common::run_rules(
-        common::without(style::rules(), "class-javadoc-required"),
-        src,
-    );
+    let v = common::run_rules(style::rules(), src);
     let ids: Vec<&str> = v.iter().map(|x| x.rule_id).collect();
     assert_eq!(ids, vec!["comment-space", "comment-space"]);
 }
@@ -52,14 +46,11 @@ fn comment_space() {
 #[test]
 fn long_suffix_uppercase() {
     common::expect_clean(
-        common::without(style::rules(), "class-javadoc-required"),
+        style::rules(),
         "class A {\n    long x = 2L;\n    long y = 0xFFL;\n}\n",
     );
     let src = "class A {\n    long x = 2l;\n}\n";
-    let v = common::run_rules(
-        common::without(style::rules(), "class-javadoc-required"),
-        src,
-    );
+    let v = common::run_rules(style::rules(), src);
     assert!(v
         .iter()
         .any(|x| x.rule_id == "long-suffix-uppercase" && x.line == 2));
@@ -231,28 +222,9 @@ fn equals_constant_first() {
 }
 
 #[test]
-fn class_javadoc_required() {
-    let javadoc = "/**\n * Service.\n * @author a\n */\n";
-    common::expect_clean(
-        style::rules(),
-        &format!("{}public class A {{\n}}\n", javadoc),
-    );
-    let v = common::run_rules(style::rules(), "public class A {\n}\n");
-    assert!(v
-        .iter()
-        .any(|x| x.rule_id == "class-javadoc-required" && x.line == 1));
-    // Javadoc without @author is still a violation.
-    let v = common::run_rules(
-        style::rules(),
-        "/**\n * No author.\n */\npublic class A {\n}\n",
-    );
-    assert!(v.iter().any(|x| x.rule_id == "class-javadoc-required"));
-}
-
-#[test]
 fn abstract_class_prefix() {
     common::expect_clean(
-        common::without(naming::rules(), "class-javadoc-required"),
+        naming::rules(),
         "public abstract class AbstractOrderProcessor {}\npublic abstract class BaseHandler {}\n",
     );
     let src = "public abstract class OrderProcessor {}\n";
@@ -261,16 +233,13 @@ fn abstract_class_prefix() {
         .iter()
         .any(|x| x.rule_id == "abstract-class-prefix" && x.line == 1));
     // Non-abstract classes are exempt.
-    common::expect_clean(
-        common::without(naming::rules(), "class-javadoc-required"),
-        "public class OrderProcessor {}\n",
-    );
+    common::expect_clean(naming::rules(), "public class OrderProcessor {}\n");
 }
 
 #[test]
 fn exception_class_suffix() {
     common::expect_clean(
-        common::without(naming::rules(), "class-javadoc-required"),
+        naming::rules(),
         "public class OrderNotFoundException extends RuntimeException {}\n",
     );
     let src = "public class OrderNotFound extends RuntimeException {}\n";
@@ -280,7 +249,7 @@ fn exception_class_suffix() {
         .any(|x| x.rule_id == "exception-class-suffix" && x.line == 1));
     // Non-exception classes are exempt.
     common::expect_clean(
-        common::without(naming::rules(), "class-javadoc-required"),
+        naming::rules(),
         "public class OrderNotFound extends Object {}\n",
     );
 }

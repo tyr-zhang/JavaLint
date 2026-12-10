@@ -39,7 +39,6 @@ select = ["alibaba"]
 | 【强制】单行不超过 120 字符 | `line-too-long` |
 | long 字面量大写 L | `long-suffix-uppercase` |
 | (基础卫生) 缩进/行尾空白/文件末尾换行 | `indentation-tabs`, `trailing-whitespace`, `missing-newline-at-eof` |
-| 【强制】类必须有 Javadoc 含 @author | `class-javadoc-required` |
 
 ### OOP / 异常 / 控制语句 / 并发 / 集合
 
@@ -60,6 +59,7 @@ select = ["alibaba"]
 | 【强制】foreach 内不得 add/remove 集合元素 | `foreach-no-add-remove` |
 | 【推荐】循环内字符串拼接用 StringBuilder（字面量近似） | `string-concat-in-loop` |
 | 【推荐】集合初始化指定大小 | `collection-initial-size` |
+| 【强制】类必须有 Javadoc 含 @author | 未实现（v1 移除，噪音过大；可用 p3c 补充） |
 | 死代码（间接相关） | `unused-import`, `unused-local-variable`, `unused-private-field` |
 
 ## Not covered (by design)
