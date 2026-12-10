@@ -297,8 +297,10 @@ fn init_config() -> Result<ExitCode> {
         r#"# javalint configuration
 # Docs: https://github.com/tyrzhang/JavaLint
 
-# Presets: "recommended". Entries may also be category names
-# (naming, style, design, errorprone, unused) or rule IDs.
+# Presets: "recommended" (all rules), "alibaba" (Alibaba Java Coding
+# Guidelines), "security" (vulnerability patterns). Entries may also be
+# category names (naming, style, design, errorprone, unused, security)
+# or rule IDs.
 select = ["recommended"]
 
 # Disable rules or categories entirely:

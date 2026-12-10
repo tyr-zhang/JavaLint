@@ -71,6 +71,21 @@ Severities are `error` (fails CI), `warning` (reported, does not fail), and
 `off` (disables the rule). A non-off severity in `[rules.<id>]` enables a
 rule that is not selected.
 
+### Presets
+
+```bash
+javalint --select alibaba src/     # Alibaba Java Coding Guidelines (syntax-checkable items)
+javalint --select security src/    # vulnerability patterns (SpotBugs/Semgrep-style)
+```
+
+- `recommended` — every rule at its default severity
+- `alibaba` — 31 rules covering the syntax-checkable items of the Alibaba
+  Java Coding Guidelines (【强制】→error, 【推荐】→warning);
+  see [docs/alibaba-coverage.md](docs/alibaba-coverage.md)
+- `security` — 7 vulnerability patterns (hardcoded credentials, weak
+  crypto, SQL injection concatenation, XXE, insecure deserialization);
+  see [docs/security-coverage.md](docs/security-coverage.md)
+
 ## Suppression
 
 ```java
@@ -85,8 +100,8 @@ try {
 
 ## Rules
 
-25 rules in 5 categories: `naming`, `style`, `design`, `errorprone`,
-`unused`. See [docs/rules/index.md](docs/rules/index.md) for the full list
+46 rules in 6 categories: `naming`, `style`, `design`, `errorprone`,
+`unused`, `security`. See [docs/rules/index.md](docs/rules/index.md) for the full list
 with examples.
 
 ## Java version support
