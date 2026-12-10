@@ -59,3 +59,19 @@ fn missing_override_annotation() {
         ]
     );
 }
+
+#[test]
+fn equals_overload_trap_is_flagged() {
+    // `equals(PaymentService)` overloads instead of overriding — the classic trap.
+    let src = "class Order {\n    public boolean equals(Order other) { return true; }\n    public int hashCode() { return 1; }\n}\n";
+    let v = common::run_rules(errorprone::rules(), src);
+    let msgs: Vec<String> = v
+        .iter()
+        .filter(|x| x.rule_id == "missing-override-annotation")
+        .map(|x| x.message.clone())
+        .collect();
+    assert!(
+        msgs.iter().any(|m| m.contains("overloads")),
+        "expected an overload-trap message, got: {msgs:?}"
+    );
+}

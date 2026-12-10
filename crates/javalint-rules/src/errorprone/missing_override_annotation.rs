@@ -49,23 +49,30 @@ fn object_method_violation<'tree>(
         .map(|c| c.kind().to_string())
         .collect();
 
-    let is_known_override = match (name_text, param_kinds.as_slice()) {
+    // A single-parameter `equals` without @Override is flagged regardless of
+    // the parameter type: it is either a true Object override missing the
+    // annotation, or an overload trap like `equals(Order)` that silently
+    // never overrides anything. Both deserve a developer's attention.
+    let is_object_method = match (name_text, param_kinds.as_slice()) {
         ("equals", [_formal_parameter]) => {
             let mut c = params.walk();
-            let t = params
+            let targets_object = params
                 .children(&mut c)
                 .find(|c| c.kind() == "formal_parameter")
-                .map(|p| text[p.byte_range()].contains("Object"))
+                .map(|p| {
+                    let t = &text[p.byte_range()];
+                    t.contains("Object") && !t.contains("Objects.")
+                })
                 .unwrap_or(false);
-            t
+            Some(targets_object)
         }
-        ("hashCode", []) => true,
-        ("toString", []) => true,
-        _ => false,
+        ("hashCode", []) => Some(true),
+        ("toString", []) => Some(true),
+        _ => None,
     };
-    if !is_known_override {
+    let Some(is_object_method) = is_object_method else {
         return None;
-    }
+    };
 
     let has_override = crate::util::child(method, "modifiers").is_some_and(|mods| {
         let mut mc = mods.walk();
@@ -83,10 +90,18 @@ fn object_method_violation<'tree>(
     });
     if has_override {
         None
-    } else {
+    } else if is_object_method {
         Some((
             name,
             format!("`{name_text}` overrides an Object method without @Override."),
+        ))
+    } else {
+        Some((
+            name,
+            format!(
+                "`{name_text}` overloads but does not override `Object.{name_text}` — \
+likely a bug; annotate the Object signature with @Override or rename this method."
+            ),
         ))
     }
 }
