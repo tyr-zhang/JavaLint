@@ -4,7 +4,8 @@ use javalint_rules::errorprone;
 use std::sync::Arc;
 
 fn errorprone_rules() -> Vec<Arc<dyn javalint_core::Rule>> {
-    errorprone::rules()
+    // Fixtures below predate pojo-tostring-required; drop it here.
+    common::without(errorprone::rules(), "pojo-tostring-required")
 }
 
 #[test]

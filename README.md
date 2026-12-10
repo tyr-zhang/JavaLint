@@ -79,7 +79,7 @@ javalint --select security src/    # vulnerability patterns (SpotBugs/Semgrep-st
 ```
 
 - `recommended` — every rule at its default severity
-- `alibaba` — 31 rules covering the syntax-checkable items of the Alibaba
+- `alibaba` — 34 rules covering the syntax-checkable items of the Alibaba
   Java Coding Guidelines (【强制】→error, 【推荐】→warning);
   see [docs/alibaba-coverage.md](docs/alibaba-coverage.md)
 - `security` — 7 vulnerability patterns (hardcoded credentials, weak

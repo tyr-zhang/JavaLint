@@ -45,6 +45,8 @@ pub fn presets() -> javalint_core::Presets {
             "variable-name-camel-case",
             "package-name-lowercase",
             "boolean-pojo-no-is-prefix",
+            "abstract-class-prefix",
+            "exception-class-suffix",
             // 格式规约
             "line-too-long",
             "indentation-tabs",
@@ -64,6 +66,7 @@ pub fn presets() -> javalint_core::Presets {
             "equals-without-hashcode",
             "missing-override-annotation",
             "equals-constant-first",
+            "pojo-tostring-required",
             "class-javadoc-required",
             // 并发
             "thread-pool-not-executors",

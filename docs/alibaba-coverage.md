@@ -27,6 +27,8 @@ select = ["alibaba"]
 | 【强制】常量 UPPER_SNAKE_CASE | `constant-name-upper-snake-case` |
 | 【强制】POJO 布尔属性不加 is 前缀 | `boolean-pojo-no-is-prefix` |
 | 【强制】包名全小写 | `package-name-lowercase` |
+| 【强制】抽象类名 Abstract/Base 开头 | `abstract-class-prefix` |
+| 【强制】异常类名以 Exception 结尾 | `exception-class-suffix` |
 
 ### 格式规约 (style)
 
@@ -48,6 +50,7 @@ select = ["alibaba"]
 | 【强制】捕获异常要处理，不能吞掉 | `empty-catch` |
 | 【强制】异常必须走日志框架 | `no-print-stack-trace`, `system-out-print` |
 | 【强制】equals 重写必须同时重写 hashCode | `equals-without-hashcode` |
+| 【强制】POJO 必须重写 toString（Lombok 豁免） | `pojo-tostring-required` |
 | 【强制】Object 方法重写必须加 @Override | `missing-override-annotation` |
 | 【强制】常量放 equals 左侧防 NPE | `equals-constant-first` |
 | 【强制】switch 必须有 default | `switch-without-default` |

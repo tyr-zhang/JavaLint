@@ -10,6 +10,8 @@
 | [`variable-name-camel-case`](variable-name-camel-case.md) | warning | Local variable names must be lowerCamelCase. |
 | [`package-name-lowercase`](package-name-lowercase.md) | warning | Package names must be all lowercase. |
 | [`boolean-pojo-no-is-prefix`](boolean-pojo-no-is-prefix.md) | error | Boolean POJO fields must not use the is prefix (Alibaba: mandatory). |
+| [`abstract-class-prefix`](abstract-class-prefix.md) | error | Abstract classes must start with Abstract or Base (Alibaba: mandatory). |
+| [`exception-class-suffix`](exception-class-suffix.md) | error | Exception classes must end with Exception (Alibaba: mandatory). |
 
 ## style
 
@@ -53,6 +55,7 @@
 | [`thread-create-directly`](thread-create-directly.md) | error | Threads must come from a pool, not new Thread (Alibaba: mandatory). |
 | [`foreach-no-add-remove`](foreach-no-add-remove.md) | error | foreach must not add/remove elements of the iterated collection (Alibaba: mandatory). |
 | [`equals-constant-first`](equals-constant-first.md) | error | Put constants on the left of equals to avoid NPE (Alibaba: mandatory). |
+| [`pojo-tostring-required`](pojo-tostring-required.md) | warning | Classes with fields should override toString (Alibaba: mandatory for POJOs). |
 
 ## unused
 

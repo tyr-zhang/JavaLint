@@ -68,11 +68,14 @@ fn long_suffix_uppercase() {
 #[test]
 fn no_catch_runtime_exception() {
     common::expect_clean(
-        errorprone::rules(),
+        common::without(errorprone::rules(), "pojo-tostring-required"),
         "class A {\n    void m() {\n        try {\n            a();\n        } catch (java.io.IOException e) {\n            log();\n        }\n    }\n    void a() {}\n    void log() {}\n}\n",
     );
     let src = "class A {\n    void m() {\n        try {\n            a();\n        } catch (NullPointerException e) {\n            log();\n        }\n    }\n    void a() {}\n    void log() {}\n}\n";
-    let v = common::run_rules(errorprone::rules(), src);
+    let v = common::run_rules(
+        common::without(errorprone::rules(), "pojo-tostring-required"),
+        src,
+    );
     assert!(v
         .iter()
         .any(|x| x.rule_id == "no-catch-runtime-exception" && x.line == 5));
@@ -81,11 +84,14 @@ fn no_catch_runtime_exception() {
 #[test]
 fn throw_generic_exception() {
     common::expect_clean(
-        errorprone::rules(),
+        common::without(errorprone::rules(), "pojo-tostring-required"),
         "class A {\n    void m() {\n        throw new IllegalStateException(\"x\");\n    }\n}\n",
     );
     let src = "class A {\n    void m(String id) {\n        if (id == null) {\n            throw new RuntimeException(\"no id\");\n        }\n    }\n}\n";
-    let v = common::run_rules(errorprone::rules(), src);
+    let v = common::run_rules(
+        common::without(errorprone::rules(), "pojo-tostring-required"),
+        src,
+    );
     assert!(v
         .iter()
         .any(|x| x.rule_id == "throw-generic-exception" && x.line == 4));
@@ -94,11 +100,14 @@ fn throw_generic_exception() {
 #[test]
 fn no_print_stack_trace() {
     common::expect_clean(
-        errorprone::rules(),
+        common::without(errorprone::rules(), "pojo-tostring-required"),
         "class A {\n    void m() {\n        try {\n            a();\n        } catch (java.io.IOException e) {\n            log.error(\"x\", e);\n        }\n    }\n    void a() {}\n}\n",
     );
     let src = "class A {\n    void m() {\n        try {\n            a();\n        } catch (java.io.IOException e) {\n            e.printStackTrace();\n        }\n    }\n    void a() {}\n}\n";
-    let v = common::run_rules(errorprone::rules(), src);
+    let v = common::run_rules(
+        common::without(errorprone::rules(), "pojo-tostring-required"),
+        src,
+    );
     assert!(v.iter().any(|x| x.rule_id == "no-print-stack-trace"));
 }
 
@@ -147,11 +156,14 @@ fn alibaba_preset_flags_planted_violations() {
 #[test]
 fn thread_rules() {
     common::expect_clean(
-        errorprone::rules(),
+        common::without(errorprone::rules(), "pojo-tostring-required"),
         "class A {\n    java.util.concurrent.ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(\n        2, 4, 60L, java.util.concurrent.TimeUnit.SECONDS,\n        new java.util.concurrent.ArrayBlockingQueue<>(100));\n}\n",
     );
     let src = "class A {\n    void m() {\n        java.util.concurrent.ExecutorService p = java.util.concurrent.Executors.newCachedThreadPool();\n        new Thread(() -> a()).start();\n    }\n    void a() {}\n}\n";
-    let v = common::run_rules(errorprone::rules(), src);
+    let v = common::run_rules(
+        common::without(errorprone::rules(), "pojo-tostring-required"),
+        src,
+    );
     assert!(v
         .iter()
         .any(|x| x.rule_id == "thread-pool-not-executors" && x.line == 3));
@@ -163,11 +175,14 @@ fn thread_rules() {
 #[test]
 fn foreach_no_add_remove() {
     common::expect_clean(
-        errorprone::rules(),
+        common::without(errorprone::rules(), "pojo-tostring-required"),
         "class A {\n    void m(java.util.List<String> xs) {\n        for (String x : xs) {\n            log(x);\n        }\n    }\n    void log(String s) {}\n}\n",
     );
     let src = "class A {\n    void m(java.util.List<String> xs) {\n        for (String x : xs) {\n            if (x.isEmpty()) {\n                xs.remove(x);\n            }\n        }\n    }\n}\n";
-    let v = common::run_rules(errorprone::rules(), src);
+    let v = common::run_rules(
+        common::without(errorprone::rules(), "pojo-tostring-required"),
+        src,
+    );
     assert!(v
         .iter()
         .any(|x| x.rule_id == "foreach-no-add-remove" && x.line == 5));
@@ -202,11 +217,14 @@ fn collection_initial_size() {
 #[test]
 fn equals_constant_first() {
     common::expect_clean(
-        errorprone::rules(),
+        common::without(errorprone::rules(), "pojo-tostring-required"),
         "class A {\n    void m(String input) {\n        if (\"Y\".equals(input)) {\n            a();\n        }\n    }\n    void a() {}\n}\n",
     );
     let src = "class A {\n    void m(String input) {\n        if (input.equals(\"Y\")) {\n            a();\n        }\n    }\n    void a() {}\n}\n";
-    let v = common::run_rules(errorprone::rules(), src);
+    let v = common::run_rules(
+        common::without(errorprone::rules(), "pojo-tostring-required"),
+        src,
+    );
     assert!(v
         .iter()
         .any(|x| x.rule_id == "equals-constant-first" && x.line == 3));
@@ -229,4 +247,59 @@ fn class_javadoc_required() {
         "/**\n * No author.\n */\npublic class A {\n}\n",
     );
     assert!(v.iter().any(|x| x.rule_id == "class-javadoc-required"));
+}
+
+#[test]
+fn abstract_class_prefix() {
+    common::expect_clean(
+        common::without(naming::rules(), "class-javadoc-required"),
+        "public abstract class AbstractOrderProcessor {}\npublic abstract class BaseHandler {}\n",
+    );
+    let src = "public abstract class OrderProcessor {}\n";
+    let v = common::run_rules(naming::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "abstract-class-prefix" && x.line == 1));
+    // Non-abstract classes are exempt.
+    common::expect_clean(
+        common::without(naming::rules(), "class-javadoc-required"),
+        "public class OrderProcessor {}\n",
+    );
+}
+
+#[test]
+fn exception_class_suffix() {
+    common::expect_clean(
+        common::without(naming::rules(), "class-javadoc-required"),
+        "public class OrderNotFoundException extends RuntimeException {}\n",
+    );
+    let src = "public class OrderNotFound extends RuntimeException {}\n";
+    let v = common::run_rules(naming::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "exception-class-suffix" && x.line == 1));
+    // Non-exception classes are exempt.
+    common::expect_clean(
+        common::without(naming::rules(), "class-javadoc-required"),
+        "public class OrderNotFound extends Object {}\n",
+    );
+}
+
+#[test]
+fn pojo_tostring_required() {
+    let lombok = "import lombok.Data;\n\n@Data\npublic class Order {\n    private String id;\n}\n";
+    common::expect_clean(javalint_rules::errorprone::rules(), lombok);
+    let good = "public class Order {\n    private String id;\n\n    @Override\n    public String toString() {\n        return id;\n    }\n}\n";
+    common::expect_clean(
+        common::without(
+            javalint_rules::errorprone::rules(),
+            "missing-override-annotation",
+        ),
+        good,
+    );
+    let src = "public class Order {\n    private String id;\n}\n";
+    let v = common::run_rules(javalint_rules::errorprone::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "pojo-tostring-required" && x.line == 1));
 }

@@ -5,6 +5,7 @@ pub mod foreach_no_add_remove;
 pub mod missing_override_annotation;
 pub mod no_catch_runtime_exception;
 pub mod no_print_stack_trace;
+pub mod pojo_tostring_required;
 pub mod switch_without_default;
 pub mod system_out_print;
 pub mod thread_create_directly;
@@ -29,5 +30,6 @@ pub fn rules() -> Vec<Arc<dyn Rule>> {
         Arc::new(thread_create_directly::ThreadCreateDirectly),
         Arc::new(foreach_no_add_remove::ForeachNoAddRemove),
         Arc::new(equals_constant_first::EqualsConstantFirst),
+        Arc::new(pojo_tostring_required::PojoToStringRequired),
     ]
 }
