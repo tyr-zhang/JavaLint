@@ -114,6 +114,7 @@ fn security_preset_resolves() {
         &all,
         &presets(),
         &[],
+        &[],
     )
     .unwrap();
     assert_eq!(

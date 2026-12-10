@@ -112,6 +112,7 @@ fn checkstyle_preset_resolves() {
         &all,
         &p,
         &[],
+        &[],
     )
     .unwrap();
     let expected = presets().get("checkstyle").unwrap().len();

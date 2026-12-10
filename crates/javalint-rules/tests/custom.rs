@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use javalint_core::{config, Category, Rule};
-use javalint_rules::{all_rules, load_custom_rules, presets};
+use javalint_rules::{all_rules, load_rules_dir, presets};
 
 fn temp_rules_dir(tag: &str, content: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("javalint-custom-test-{tag}"));
@@ -33,6 +33,7 @@ fn run_with_custom(
         &all,
         &presets(),
         &custom,
+        &[],
     )
     .unwrap();
     let settings = config::settings_map(&resolved);
@@ -52,29 +53,31 @@ pattern = 'Runtime\.getRuntime\(\)\.exec'
 message = "禁止直接执行外部命令"
 "#,
     );
-    let custom = load_custom_rules(&dir).unwrap();
-    assert_eq!(custom.len(), 1);
-    let rule = &custom[0];
+    let loaded = load_rules_dir(&dir).unwrap();
+    assert_eq!(loaded.rules.len(), 1);
+    assert!(loaded.manifest.is_empty());
+    let rule = &loaded.rules[0];
     assert_eq!(rule.meta().id, "no-runtime-exec");
     assert_eq!(rule.meta().category, Category::Custom);
     assert_eq!(rule.meta().default_severity, javalint_core::Severity::Error);
 
     let src = "class A {\n    void m() {\n        Runtime.getRuntime().exec(\"x\");\n    }\n}\n";
-    let v = common::run_rules(custom.clone(), src);
+    let v = common::run_rules(loaded.rules.clone(), src);
     assert_eq!(v.len(), 1);
     assert_eq!(v[0].rule_id, "no-runtime-exec");
     assert_eq!(v[0].line, 3);
     assert_eq!(v[0].message, "禁止直接执行外部命令");
 
     // Always-on: fires even when select is a preset that does not name it.
-    let v = run_with_custom(custom, &["checkstyle"], src);
+    let v = run_with_custom(loaded.rules, &["checkstyle"], src);
     assert!(v.iter().any(|x| x.rule_id == "no-runtime-exec"));
 }
 
 #[test]
 fn empty_and_comment_only_files_are_skipped() {
     let dir = temp_rules_dir("empty", "# just a comment, no [[rule]] yet\n");
-    assert!(load_custom_rules(&dir).unwrap().is_empty());
+    let loaded = load_rules_dir(&dir).unwrap();
+    assert!(loaded.rules.is_empty() && loaded.manifest.is_empty());
 }
 
 #[test]
@@ -83,46 +86,69 @@ fn invalid_regex_is_a_load_error() {
         "broken",
         "[[rule]]\nid = \"oops\"\nseverity = \"error\"\npattern = \"([unclosed\"\n",
     );
-    assert!(load_custom_rules(&dir).is_err());
+    assert!(load_rules_dir(&dir).is_err());
 }
 
 #[test]
 fn custom_rules_respect_ignore_and_off() {
+    // Manifest entry without a pattern: enables the built-in rule.
     let dir = temp_rules_dir(
         "ignore",
-        "[[rule]]\nid = \"no-magic\"\nseverity = \"warning\"\npattern = \"magic\"\n",
+        "[[rule]]\nid = \"empty-catch\"\nseverity = \"warning\"\n",
     );
-    let custom = load_custom_rules(&dir).unwrap();
+    let loaded = load_rules_dir(&dir).unwrap();
+    assert!(loaded.rules.is_empty() && loaded.manifest.len() == 1);
+    assert_eq!(loaded.manifest[0].id, "empty-catch");
 
-    // ignore by id
+    // Manifest drives enablement with an empty select.
     let resolved = config::resolve(
-        &["checkstyle".to_string()],
-        &["no-magic".to_string()],
+        &[],
+        &[],
         &std::collections::BTreeMap::new(),
         &all_rules(),
         &presets(),
-        &custom,
+        &[],
+        &loaded.manifest,
     )
     .unwrap();
-    assert!(!resolved.rules.contains_key("no-magic"));
+    assert!(resolved.rules.contains_key("empty-catch"));
+    let (_, settings) = resolved.rules.get("empty-catch").unwrap();
+    assert_eq!(settings.severity, javalint_core::Severity::Warning);
+
+    // The manifest wins over ignore (it is the project's source of
+    // truth); disabling happens by commenting the entry out, setting
+    // severity = "off" in rules/*.toml, or a [rules.<id>] override.
+    let resolved = config::resolve(
+        &["checkstyle".to_string()],
+        &["empty-catch".to_string()],
+        &std::collections::BTreeMap::new(),
+        &all_rules(),
+        &presets(),
+        &[],
+        &loaded.manifest,
+    )
+    .unwrap();
+    assert!(resolved.rules.contains_key("empty-catch"));
 
     // override to off
     let mut overrides = std::collections::BTreeMap::new();
     overrides.insert(
-        "no-magic".to_string(),
+        "empty-catch".to_string(),
         javalint_core::RuleEntry {
             severity: Some("off".to_string()),
             options: Default::default(),
         },
     );
     let resolved = config::resolve(
-        &["checkstyle".to_string()],
+        &[],
         &[],
         &overrides,
         &all_rules(),
         &presets(),
-        &custom,
+        &[],
+        &loaded.manifest,
     )
     .unwrap();
-    assert!(!resolved.rules.contains_key("no-magic"));
+    // [rules.<id>] wins over the manifest.
+    assert!(!resolved.rules.contains_key("empty-catch"));
 }

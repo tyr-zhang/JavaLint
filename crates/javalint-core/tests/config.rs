@@ -52,6 +52,7 @@ fn recommended_enables_everything_at_default_severity() {
         &registry(),
         &BTreeMap::new(),
         &[] as &[std::sync::Arc<dyn Rule>],
+        &[],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy", "style-dummy"]);
@@ -59,7 +60,9 @@ fn recommended_enables_everything_at_default_severity() {
 }
 
 #[test]
-fn empty_select_defaults_to_recommended() {
+fn empty_select_without_manifest_enables_nothing() {
+    // The CLI provides the `recommended` fallback for bare runs; resolve
+    // itself treats an empty select as "nothing beyond manifest/custom".
     let r = javalint_core::config::resolve(
         &[],
         &[],
@@ -67,9 +70,10 @@ fn empty_select_defaults_to_recommended() {
         &registry(),
         &BTreeMap::new(),
         &[],
+        &[],
     )
     .unwrap();
-    assert_eq!(ids(&r).len(), 2);
+    assert_eq!(ids(&r).len(), 0);
 }
 
 #[test]
@@ -81,6 +85,7 @@ fn category_select_enables_only_that_category() {
         &registry(),
         &BTreeMap::new(),
         &[] as &[std::sync::Arc<dyn Rule>],
+        &[],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["style-dummy"]);
@@ -95,6 +100,7 @@ fn unknown_select_entry_is_a_config_error() {
         &registry(),
         &BTreeMap::new(),
         &[] as &[std::sync::Arc<dyn Rule>],
+        &[],
     )
     .err()
     .expect("expected a config error");
@@ -110,6 +116,7 @@ fn ignore_removes_rules_and_categories() {
         &registry(),
         &BTreeMap::new(),
         &[] as &[std::sync::Arc<dyn Rule>],
+        &[],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy"]);
@@ -133,6 +140,7 @@ fn override_can_disable_enable_and_escalate() {
         &registry(),
         &BTreeMap::new(),
         &[] as &[std::sync::Arc<dyn Rule>],
+        &[],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["style-dummy"]);
@@ -153,6 +161,7 @@ fn override_can_disable_enable_and_escalate() {
         &registry(),
         &BTreeMap::new(),
         &[] as &[std::sync::Arc<dyn Rule>],
+        &[],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy", "style-dummy"]);

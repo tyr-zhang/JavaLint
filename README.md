@@ -104,13 +104,15 @@ try {
 `unused`, `security`, `custom` (team-defined regex rules). See [docs/rules/index.md](docs/rules/index.md) for the full list
 with examples.
 
-## Custom rules
+## Project rule manifests
 
-Teams keep project-specific checks under `.javalint/rules/*.toml` — the
-same directory `--init` scaffolds. Patterns are Rust regexes matched
-line-by-line; custom rules are always on for the project and can be tuned
-like built-ins (`[rules.<id>] severity = "off"`, `ignore`, suppression
-comments). See [docs/checkstyle-preset.md](docs/checkstyle-preset.md).
+`javalint --init` scaffolds `.javalint/` with the **real** rule manifests —
+`rules/checkstyle.toml` and `rules/security.toml`, one `[[rule]]` entry per
+rule with its severity. That directory is the project's source of truth:
+edit severities, comment out entries, or add custom regex rules (a
+`pattern` field) — manifest entries win over `select`/`ignore`, and
+`javalint.toml` `[rules.<id>]` overrides win over the manifest. See
+[docs/checkstyle-preset.md](docs/checkstyle-preset.md).
 
 ## Java version support
 

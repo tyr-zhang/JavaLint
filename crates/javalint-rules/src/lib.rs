@@ -84,7 +84,8 @@ pub fn presets() -> javalint_core::Presets {
     presets
 }
 
-/// Loads team-defined rules from `.javalint/rules/*.toml`.
-pub use custom::load_custom_rules;
+/// Loads the team rule manifest (built-in enablement entries) and custom
+/// regex rules from `.javalint/rules/*.toml`.
+pub use custom::{load_rules_dir, LoadedRules};
 
 pub mod util;

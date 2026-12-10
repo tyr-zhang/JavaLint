@@ -71,6 +71,16 @@ pub struct Resolved {
 /// Populated by the rules crate; core stays rule-agnostic.
 pub type Presets = BTreeMap<&'static str, Vec<&'static str>>;
 
+/// One rule entry from the project manifest (`.javalint/rules/*.toml`):
+/// enables a built-in rule and pins its severity. A `None` severity uses
+/// the rule's default.
+#[derive(Debug, Clone)]
+pub struct ManifestEntry {
+    pub id: String,
+    pub severity: Option<Severity>,
+    pub options: toml::Table,
+}
+
 /// Resolves selection, ignore, and per-rule overrides into concrete settings.
 ///
 /// Select entries: `recommended` (every rule), a preset name, a category
@@ -84,13 +94,15 @@ pub fn resolve(
     all_rules: &[Arc<dyn Rule>],
     presets: &Presets,
     always_on: &[Arc<dyn Rule>],
+    manifest: &[ManifestEntry],
 ) -> Result<Resolved> {
     let mut chosen: BTreeMap<&'static str, (Arc<dyn Rule>, Severity)> = BTreeMap::new();
 
+    // An empty select enables nothing beyond the manifest and always-on
+    // custom rules. The CLI applies the `recommended` fallback for bare
+    // runs without a manifest — resolution itself stays mechanical.
     if select.is_empty() {
-        for rule in all_rules {
-            chosen.insert(rule.meta().id, (rule.clone(), rule.meta().default_severity));
-        }
+        // no built-in selection
     } else {
         for entry in select {
             match entry.as_str() {
@@ -144,6 +156,25 @@ pub fn resolve(
                     bail!("unknown ignore entry `{entry}`: not a category or rule id");
                 }
                 chosen.remove(entry.as_str());
+            }
+        }
+    }
+
+    // The project manifest (.javalint/rules/*.toml) enables built-in rules
+    // and pins severities; it wins over select/ignore, `off` disables.
+    for entry in manifest {
+        let Some(rule) = all_rules.iter().find(|r| r.meta().id == entry.id) else {
+            bail!("manifest entry `{}`: unknown rule id", entry.id);
+        };
+        // Manifest ids are process-lifetime (like rule metas); leak to get
+        // the 'static key the chosen map requires.
+        let id: &'static str = Box::leak(entry.id.clone().into_boxed_str());
+        match entry.severity {
+            Some(sev) => {
+                chosen.insert(id, (rule.clone(), sev));
+            }
+            None => {
+                chosen.insert(id, (rule.clone(), rule.meta().default_severity));
             }
         }
     }

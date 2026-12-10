@@ -1,19 +1,27 @@
-//! Custom rules from `.javalint/rules/*.toml`.
+//! Team rules from `.javalint/rules/*.toml` — two entry kinds per file:
 //!
-//! Each file may declare any number of rules:
+//! 1. **Built-in manifest entries** (`id` + optional `severity`, no
+//!    `pattern`): enable the named built-in rule and pin its severity.
+//!    `--init` materialises the `checkstyle` and `security` presets this
+//!    way; the directory is the project's source of truth.
+//! 2. **Custom regex rules** (`id` + `pattern` + optional
+//!    `severity`/`message`): Rust regexes matched line-by-line.
 //!
 //! ```toml
 //! [[rule]]
+//! id = "empty-catch"
+//! severity = "error"          # built-in manifest entry
+//!
+//! [[rule]]
 //! id = "no-runtime-exec"
-//! severity = "error"            # error | warning (default: warning)
-//! pattern = "Runtime\\.getRuntime\\(\\)\\.exec"
-//! message = "禁止直接执行外部命令"   # optional; default mentions the id
+//! severity = "error"
+//! pattern = 'Runtime\.getRuntime\(\)\.exec'
+//! message = "禁止直接执行外部命令"
 //! ```
 //!
-//! Patterns are Rust regexes matched line-by-line against Java sources.
-//! Custom rules are always enabled once the directory exists (the
-//! `.javalint` config is the source of truth); disable one with
-//! `ignore = ["<id>"]` or `[rules.<id>] severity = "off"`.
+//! Entries in this directory win over `select`/`ignore` in the main
+//! config; `javalint.toml` `[rules.<id>]` still overrides afterwards.
+//! Comment out an entry (or set `severity = "off"`) to disable it.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,29 +30,36 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use serde::Deserialize;
 
-use javalint_core::{Category, Pass, RawFinding, Rule, RuleContext, RuleMeta, Severity};
+use javalint_core::{
+    Category, ManifestEntry, Pass, RawFinding, Rule, RuleContext, RuleMeta, Severity,
+};
 
-#[derive(Debug, Deserialize)]
-struct CustomRuleSpec {
+/// What loading a rules directory produced.
+pub struct LoadedRules {
+    /// Regex rules declared with a `pattern`.
+    pub rules: Vec<Arc<dyn Rule>>,
+    /// Built-in enablement entries (no `pattern`).
+    pub manifest: Vec<ManifestEntry>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RuleSpec {
     id: String,
-    #[serde(default = "default_severity")]
-    severity: String,
-    pattern: String,
+    #[serde(default)]
+    severity: Option<String>,
+    #[serde(default)]
+    pattern: Option<String>,
     #[serde(default)]
     message: Option<String>,
 }
 
-fn default_severity() -> String {
-    "warning".to_string()
-}
-
-struct CustomRule {
+struct RegexRule {
     meta: &'static RuleMeta,
     regex: Regex,
     message: String,
 }
 
-impl Rule for CustomRule {
+impl Rule for RegexRule {
     fn meta(&self) -> &'static RuleMeta {
         self.meta
     }
@@ -70,54 +85,66 @@ impl Rule for CustomRule {
     }
 }
 
-impl CustomRuleSpec {
-    fn build(&self) -> Result<CustomRule> {
-        if self.id.is_empty() {
-            anyhow::bail!("custom rule `id` must not be empty");
-        }
-        let regex = Regex::new(&self.pattern)
-            .with_context(|| format!("custom rule `{}`: invalid regex", self.id))?;
-        let severity = match self.severity.as_str() {
-            "error" => Severity::Error,
-            "warning" => Severity::Warning,
-            other => anyhow::bail!(
-                "custom rule `{}`: severity must be `error` or `warning`, got `{other}`",
-                self.id
-            ),
-        };
-        let message = self
-            .message
-            .clone()
-            .unwrap_or_else(|| format!("Matched custom rule `{}`.", self.id));
-        // RuleMeta requires 'static; custom rules live for the whole
-        // process, so leaking the (tiny) metadata is intentional.
-        let meta: &'static RuleMeta = Box::leak(Box::new(RuleMeta {
-            id: leak(&self.id),
-            category: Category::Custom,
-            default_severity: severity,
-            description: leak(&message),
-            docs: "",
-        }));
-        Ok(CustomRule {
-            meta,
-            regex,
-            message,
-        })
+fn severity_parse(id: &str, raw: &str) -> Result<Option<Severity>> {
+    match raw {
+        "error" => Ok(Some(Severity::Error)),
+        "warning" => Ok(Some(Severity::Warning)),
+        // Explicit off = the entry is disabled; the loader drops it.
+        "off" => Ok(None),
+        other => anyhow::bail!(
+            "rule `{id}`: severity must be `error`, `warning`, or `off`, got `{other}`"
+        ),
     }
 }
 
-/// Intentional leak: `RuleMeta` requires `&'static str`, and custom rules
-/// live for the whole process anyway.
+fn build_regex_rule(spec: &RuleSpec) -> Result<Arc<dyn Rule>> {
+    if spec.id.is_empty() {
+        anyhow::bail!("custom rule `id` must not be empty");
+    }
+    let pattern = spec
+        .pattern
+        .as_deref()
+        .context("custom rule needs a `pattern`")?;
+    let regex =
+        Regex::new(pattern).with_context(|| format!("rule `{}`: invalid regex", spec.id))?;
+    let severity = match spec.severity.as_deref() {
+        None => Severity::Warning,
+        Some(raw) => severity_parse(&spec.id, raw)?
+            .context("severity `off` has no effect on a pattern rule; remove the entry instead")?,
+    };
+    let message = spec
+        .message
+        .clone()
+        .unwrap_or_else(|| format!("Matched custom rule `{}`.", spec.id));
+    // RuleMeta requires 'static; rules live for the whole process, so
+    // leaking the (tiny) metadata is intentional.
+    let meta: &'static RuleMeta = Box::leak(Box::new(RuleMeta {
+        id: leak(&spec.id),
+        category: Category::Custom,
+        default_severity: severity,
+        description: leak(&message),
+        docs: "",
+    }));
+    Ok(Arc::new(RegexRule {
+        meta,
+        regex,
+        message,
+    }))
+}
+
 fn leak(s: &str) -> &'static str {
     Box::leak(s.to_string().into_boxed_str())
 }
 
 /// Loads every `*.toml` under `dir` (created by `--init` as
-/// `.javalint/rules/`). Missing directory yields no rules.
-pub fn load_custom_rules(dir: &Path) -> Result<Vec<Arc<dyn Rule>>> {
-    let mut out: Vec<Arc<dyn Rule>> = Vec::new();
+/// `.javalint/rules/`). Missing directory yields an empty manifest.
+pub fn load_rules_dir(dir: &Path) -> Result<LoadedRules> {
+    let mut loaded = LoadedRules {
+        rules: Vec::new(),
+        manifest: Vec::new(),
+    };
     if !dir.is_dir() {
-        return Ok(out);
+        return Ok(loaded);
     }
     let mut entries: Vec<_> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())
@@ -127,21 +154,62 @@ pub fn load_custom_rules(dir: &Path) -> Result<Vec<Arc<dyn Rule>>> {
     entries.sort();
     for path in entries {
         let raw = std::fs::read_to_string(&path)
-            .with_context(|| format!("cannot read custom rule file {}", path.display()))?;
+            .with_context(|| format!("cannot read rule file {}", path.display()))?;
         // Parse as a value first: a fully-commented (empty) document is a
         // valid no-op file, not an error.
         let value: toml::Value = toml::from_str(&raw)
-            .with_context(|| format!("invalid custom rule file {}", path.display()))?;
+            .with_context(|| format!("invalid rule file {}", path.display()))?;
         let Some(items) = value.get("rule").and_then(|v| v.as_array()) else {
             continue;
         };
         for item in items {
-            let spec: CustomRuleSpec = item
-                .clone()
-                .try_into()
-                .with_context(|| format!("invalid rule entry in {}", path.display()))?;
-            out.push(Arc::new(spec.build()?));
+            let table = item
+                .as_table()
+                .with_context(|| format!("rule entry in {} must be a table", path.display()))?;
+            let id = table
+                .get("id")
+                .and_then(|v| v.as_str())
+                .context("rule entry needs an `id`")?
+                .to_string();
+            let severity = match table.get("severity").and_then(|v| v.as_str()) {
+                Some(raw) => severity_parse(&id, raw)?,
+                None => None,
+            };
+            let pattern = table
+                .get("pattern")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            match pattern {
+                Some(pattern) => {
+                    let spec = RuleSpec {
+                        id: id.clone(),
+                        severity: table
+                            .get("severity")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string),
+                        pattern: Some(pattern),
+                        message: table
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string),
+                    };
+                    loaded.rules.push(build_regex_rule(&spec)?);
+                }
+                None => {
+                    // Built-in manifest entry: severity off => disabled (skip).
+                    let Some(sev) = severity else { continue };
+                    let mut options = table.clone();
+                    for key in ["id", "severity", "pattern", "message"] {
+                        options.remove(key);
+                    }
+                    loaded.manifest.push(ManifestEntry {
+                        id,
+                        severity: Some(sev),
+                        options,
+                    });
+                }
+            }
         }
     }
-    Ok(out)
+    Ok(loaded)
 }
