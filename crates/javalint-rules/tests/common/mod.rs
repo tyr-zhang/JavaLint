@@ -29,3 +29,8 @@ pub fn expect_clean(rules: Vec<Arc<dyn Rule>>, src: &str) {
         "unexpected violations: {violations:#?}"
     );
 }
+
+/// Ruleset minus one rule — for fixtures that predate a stricter rule.
+pub fn without(all: Vec<Arc<dyn Rule>>, id: &str) -> Vec<Arc<dyn Rule>> {
+    all.into_iter().filter(|r| r.meta().id != id).collect()
+}

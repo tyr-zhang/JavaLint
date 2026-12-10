@@ -61,6 +61,15 @@ pub fn presets() -> javalint_core::Presets {
             // OOP
             "equals-without-hashcode",
             "missing-override-annotation",
+            "equals-constant-first",
+            "class-javadoc-required",
+            // 并发
+            "thread-pool-not-executors",
+            "thread-create-directly",
+            // 集合/循环
+            "foreach-no-add-remove",
+            "string-concat-in-loop",
+            "collection-initial-size",
             // 其他
             "switch-without-default",
             "unused-import",

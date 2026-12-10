@@ -15,11 +15,14 @@ fn alibaba_rules() -> Vec<Arc<dyn javalint_core::Rule>> {
 #[test]
 fn braces_required() {
     common::expect_clean(
-        style::rules(),
+        common::without(style::rules(), "class-javadoc-required"),
         "class A {\n    void m(int x) {\n        if (x > 0) {\n            a();\n        }\n        while (x > 0) {\n            x--;\n        }\n    }\n    void a() {}\n}\n",
     );
     let src = "class A {\n    void m(int x) {\n        if (x > 0) {\n            a();\n        }\n        while (x > 0) {\n            x--;\n        }\n        for (int i = 0; i < x; i++) b();\n    }\n    void a() {}\n    void b() {}\n}\n";
-    let v = common::run_rules(style::rules(), src);
+    let v = common::run_rules(
+        common::without(style::rules(), "class-javadoc-required"),
+        src,
+    );
     assert!(
         v.iter()
             .any(|x| x.rule_id == "braces-required" && x.line == 9),
@@ -30,15 +33,18 @@ fn braces_required() {
 #[test]
 fn comment_space() {
     common::expect_clean(
-        style::rules(),
+        common::without(style::rules(), "class-javadoc-required"),
         "class A {\n    // good comment\n    int x;\n}\n",
     );
     common::expect_clean(
-        style::rules(),
+        common::without(style::rules(), "class-javadoc-required"),
         "class A {\n    ////// divider\n    int x;\n}\n",
     );
     let src = "class A {\n    //no space\n    //   too many\n    int x;\n}\n";
-    let v = common::run_rules(style::rules(), src);
+    let v = common::run_rules(
+        common::without(style::rules(), "class-javadoc-required"),
+        src,
+    );
     let ids: Vec<&str> = v.iter().map(|x| x.rule_id).collect();
     assert_eq!(ids, vec!["comment-space", "comment-space"]);
 }
@@ -46,11 +52,14 @@ fn comment_space() {
 #[test]
 fn long_suffix_uppercase() {
     common::expect_clean(
-        style::rules(),
+        common::without(style::rules(), "class-javadoc-required"),
         "class A {\n    long x = 2L;\n    long y = 0xFFL;\n}\n",
     );
     let src = "class A {\n    long x = 2l;\n}\n";
-    let v = common::run_rules(style::rules(), src);
+    let v = common::run_rules(
+        common::without(style::rules(), "class-javadoc-required"),
+        src,
+    );
     assert!(v
         .iter()
         .any(|x| x.rule_id == "long-suffix-uppercase" && x.line == 2));
@@ -133,4 +142,91 @@ fn alibaba_preset_flags_planted_violations() {
     assert!(ids.contains(&"class-name-pascal-case"));
     assert!(ids.contains(&"boolean-pojo-no-is-prefix"));
     assert!(ids.contains(&"braces-required"));
+}
+
+#[test]
+fn thread_rules() {
+    common::expect_clean(
+        errorprone::rules(),
+        "class A {\n    java.util.concurrent.ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(\n        2, 4, 60L, java.util.concurrent.TimeUnit.SECONDS,\n        new java.util.concurrent.ArrayBlockingQueue<>(100));\n}\n",
+    );
+    let src = "class A {\n    void m() {\n        java.util.concurrent.ExecutorService p = java.util.concurrent.Executors.newCachedThreadPool();\n        new Thread(() -> a()).start();\n    }\n    void a() {}\n}\n";
+    let v = common::run_rules(errorprone::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "thread-pool-not-executors" && x.line == 3));
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "thread-create-directly" && x.line == 4));
+}
+
+#[test]
+fn foreach_no_add_remove() {
+    common::expect_clean(
+        errorprone::rules(),
+        "class A {\n    void m(java.util.List<String> xs) {\n        for (String x : xs) {\n            log(x);\n        }\n    }\n    void log(String s) {}\n}\n",
+    );
+    let src = "class A {\n    void m(java.util.List<String> xs) {\n        for (String x : xs) {\n            if (x.isEmpty()) {\n                xs.remove(x);\n            }\n        }\n    }\n}\n";
+    let v = common::run_rules(errorprone::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "foreach-no-add-remove" && x.line == 5));
+}
+
+#[test]
+fn string_concat_in_loop() {
+    common::expect_clean(
+        javalint_rules::design::rules(),
+        "class A {\n    int m(java.util.List<Integer> xs) {\n        int total = 0;\n        for (int x : xs) {\n            total += x;\n        }\n        return total;\n    }\n}\n",
+    );
+    let src = "class A {\n    String m(java.util.List<String> xs) {\n        String page = \"\";\n        for (String x : xs) {\n            page = page + x + \",\";\n        }\n        return page;\n    }\n}\n";
+    let v = common::run_rules(javalint_rules::design::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "string-concat-in-loop" && x.line == 5));
+}
+
+#[test]
+fn collection_initial_size() {
+    common::expect_clean(
+        javalint_rules::design::rules(),
+        "class A {\n    java.util.Map<String, String> m(int n) {\n        return new java.util.HashMap<>(n * 2);\n    }\n}\n",
+    );
+    let src = "class A {\n    java.util.List<String> m() {\n        return new java.util.ArrayList<>();\n    }\n}\n";
+    let v = common::run_rules(javalint_rules::design::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "collection-initial-size" && x.line == 3));
+}
+
+#[test]
+fn equals_constant_first() {
+    common::expect_clean(
+        errorprone::rules(),
+        "class A {\n    void m(String input) {\n        if (\"Y\".equals(input)) {\n            a();\n        }\n    }\n    void a() {}\n}\n",
+    );
+    let src = "class A {\n    void m(String input) {\n        if (input.equals(\"Y\")) {\n            a();\n        }\n    }\n    void a() {}\n}\n";
+    let v = common::run_rules(errorprone::rules(), src);
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "equals-constant-first" && x.line == 3));
+}
+
+#[test]
+fn class_javadoc_required() {
+    let javadoc = "/**\n * Service.\n * @author a\n */\n";
+    common::expect_clean(
+        style::rules(),
+        &format!("{}public class A {{\n}}\n", javadoc),
+    );
+    let v = common::run_rules(style::rules(), "public class A {\n}\n");
+    assert!(v
+        .iter()
+        .any(|x| x.rule_id == "class-javadoc-required" && x.line == 1));
+    // Javadoc without @author is still a violation.
+    let v = common::run_rules(
+        style::rules(),
+        "/**\n * No author.\n */\npublic class A {\n}\n",
+    );
+    assert!(v.iter().any(|x| x.rule_id == "class-javadoc-required"));
 }
