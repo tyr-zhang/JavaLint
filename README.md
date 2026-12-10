@@ -74,7 +74,7 @@ rule that is not selected.
 ### Presets
 
 ```bash
-javalint --select alibaba src/     # Alibaba Java Coding Guidelines (syntax-checkable items)
+javalint --select checkstyle src/  # quality checks: defects, complexity, dead code
 javalint --select security src/    # vulnerability patterns (SpotBugs/Semgrep-style)
 ```
 
@@ -100,9 +100,17 @@ try {
 
 ## Rules
 
-44 rules in 6 categories: `naming`, `style`, `design`, `errorprone`,
-`unused`, `security`. See [docs/rules/index.md](docs/rules/index.md) for the full list
+44 built-in rules in 7 categories: `naming`, `style`, `design`, `errorprone`,
+`unused`, `security`, `custom` (team-defined regex rules). See [docs/rules/index.md](docs/rules/index.md) for the full list
 with examples.
+
+## Custom rules
+
+Teams keep project-specific checks under `.javalint/rules/*.toml` — the
+same directory `--init` scaffolds. Patterns are Rust regexes matched
+line-by-line; custom rules are always on for the project and can be tuned
+like built-ins (`[rules.<id>] severity = "off"`, `ignore`, suppression
+comments). See [docs/checkstyle-preset.md](docs/checkstyle-preset.md).
 
 ## Java version support
 

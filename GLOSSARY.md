@@ -9,7 +9,7 @@ The unit of checking: a named, individually configurable analysis that inspects 
 _Avoid_: Check (Checkstyle vocabulary), inspection, linter rule
 
 **Category**:
-A grouping of rules by purpose. The categories are `naming`, `style`, `design`, `errorprone`, `unused`, and `security`. The first five preserve the Checkstyle-vs-PMD flavor of the two rule families; `security` holds vulnerability-pattern rules (SpotBugs/Semgrep-flavored). Categories are not a 1:1 mapping to any external tool.
+A grouping of rules by purpose. The categories are `naming`, `style`, `design`, `errorprone`, `unused`, `security`, and `custom`. The first five preserve the Checkstyle-vs-PMD flavor of the two rule families; `security` holds vulnerability-pattern rules; `custom` holds team-defined regex rules loaded from `.javalint/rules/`. Categories are not a 1:1 mapping to any external tool.
 _Avoid_: rule set, family, group
 
 **Violation**:

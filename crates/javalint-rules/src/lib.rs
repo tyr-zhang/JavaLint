@@ -3,6 +3,7 @@
 //! One rule = one module, with its documentation as a doc string passed to
 //! `rule_meta!` (single source of truth for docs/rules generation).
 
+pub mod custom;
 pub mod design;
 pub mod errorprone;
 pub mod naming;
@@ -10,6 +11,7 @@ pub mod security;
 pub mod style;
 pub mod unused;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use javalint_core::rule::Rule;
@@ -29,55 +31,42 @@ pub fn all_rules() -> Vec<Arc<dyn Rule>> {
 /// Named presets a config can `select`. `recommended` is handled separately
 /// (every rule) and is not listed here.
 ///
-/// The `alibaba` preset implements the syntax-checkable items of the Alibaba
-/// Java Coding Guidelines (https://alibaba.github.io/Alibaba-Java-Coding-Guidelines/).
-/// Manual 【强制】 items map to `error` severity, 【推荐】 to `warning`, via each
-/// rule's default severity.
+/// The `checkstyle` preset is the quality-impact rule set: defect detection
+/// (errorprone), complexity/design limits, and dead code — no formatting or
+/// naming noise. Teams tailor it in the generated `.javalint/javalint.toml`.
 pub fn presets() -> javalint_core::Presets {
     let mut presets: javalint_core::Presets = BTreeMap::new();
     presets.insert(
-        "alibaba",
+        "checkstyle",
         vec![
-            // 命名规约
-            "class-name-pascal-case",
-            "method-name-camel-case",
-            "constant-name-upper-snake-case",
-            "variable-name-camel-case",
-            "package-name-lowercase",
-            "boolean-pojo-no-is-prefix",
-            "abstract-class-prefix",
-            "exception-class-suffix",
-            // 格式规约
-            "line-too-long",
-            "indentation-tabs",
-            "trailing-whitespace",
-            "missing-newline-at-eof",
-            "braces-required",
-            "long-suffix-uppercase",
-            // 控制语句
-            "deep-nesting",
-            // 异常日志
+            // 缺陷（errorprone）
             "empty-catch",
+            "equals-without-hashcode",
+            "switch-without-default",
+            "system-out-print",
+            "missing-override-annotation",
             "no-catch-runtime-exception",
             "throw-generic-exception",
             "no-print-stack-trace",
-            // OOP
-            "equals-without-hashcode",
-            "missing-override-annotation",
-            "equals-constant-first",
-            "pojo-tostring-required",
-            // 并发
             "thread-pool-not-executors",
             "thread-create-directly",
-            // 集合/循环
             "foreach-no-add-remove",
+            "equals-constant-first",
+            "pojo-tostring-required",
+            // 复杂度（design）
+            "cyclomatic-complexity",
+            "method-too-long",
+            "class-too-long",
+            "too-many-parameters",
+            "deep-nesting",
             "string-concat-in-loop",
             "collection-initial-size",
-            // 其他
-            "switch-without-default",
+            // 死代码（unused）
             "unused-import",
             "unused-local-variable",
             "unused-private-field",
+            "unused-private-method",
+            "unused-private-nested-class",
         ],
     );
     presets.insert(
@@ -95,6 +84,7 @@ pub fn presets() -> javalint_core::Presets {
     presets
 }
 
-use std::collections::BTreeMap;
+/// Loads team-defined rules from `.javalint/rules/*.toml`.
+pub use custom::load_custom_rules;
 
 pub mod util;

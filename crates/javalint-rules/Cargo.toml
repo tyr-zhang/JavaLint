@@ -8,6 +8,7 @@ license.workspace = true
 javalint-core = { path = "../javalint-core" }
 javalint-java = { path = "../javalint-java" }
 tree-sitter.workspace = true
-
-[dev-dependencies]
+regex.workspace = true
 toml.workspace = true
+anyhow.workspace = true
+serde.workspace = true

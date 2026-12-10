@@ -51,6 +51,7 @@ fn recommended_enables_everything_at_default_severity() {
         &BTreeMap::new(),
         &registry(),
         &BTreeMap::new(),
+        &[] as &[std::sync::Arc<dyn Rule>],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy", "style-dummy"]);
@@ -59,9 +60,15 @@ fn recommended_enables_everything_at_default_severity() {
 
 #[test]
 fn empty_select_defaults_to_recommended() {
-    let r =
-        javalint_core::config::resolve(&[], &[], &BTreeMap::new(), &registry(), &BTreeMap::new())
-            .unwrap();
+    let r = javalint_core::config::resolve(
+        &[],
+        &[],
+        &BTreeMap::new(),
+        &registry(),
+        &BTreeMap::new(),
+        &[],
+    )
+    .unwrap();
     assert_eq!(ids(&r).len(), 2);
 }
 
@@ -73,6 +80,7 @@ fn category_select_enables_only_that_category() {
         &BTreeMap::new(),
         &registry(),
         &BTreeMap::new(),
+        &[] as &[std::sync::Arc<dyn Rule>],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["style-dummy"]);
@@ -86,6 +94,7 @@ fn unknown_select_entry_is_a_config_error() {
         &BTreeMap::new(),
         &registry(),
         &BTreeMap::new(),
+        &[] as &[std::sync::Arc<dyn Rule>],
     )
     .err()
     .expect("expected a config error");
@@ -100,6 +109,7 @@ fn ignore_removes_rules_and_categories() {
         &BTreeMap::new(),
         &registry(),
         &BTreeMap::new(),
+        &[] as &[std::sync::Arc<dyn Rule>],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy"]);
@@ -122,6 +132,7 @@ fn override_can_disable_enable_and_escalate() {
         &rules,
         &registry(),
         &BTreeMap::new(),
+        &[] as &[std::sync::Arc<dyn Rule>],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["style-dummy"]);
@@ -141,6 +152,7 @@ fn override_can_disable_enable_and_escalate() {
         &rules,
         &registry(),
         &BTreeMap::new(),
+        &[] as &[std::sync::Arc<dyn Rule>],
     )
     .unwrap();
     assert_eq!(ids(&r), vec!["error-dummy", "style-dummy"]);

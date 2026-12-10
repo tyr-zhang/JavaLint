@@ -83,6 +83,7 @@ pub fn resolve(
     overrides: &BTreeMap<String, RuleEntry>,
     all_rules: &[Arc<dyn Rule>],
     presets: &Presets,
+    always_on: &[Arc<dyn Rule>],
 ) -> Result<Resolved> {
     let mut chosen: BTreeMap<&'static str, (Arc<dyn Rule>, Severity)> = BTreeMap::new();
 
@@ -136,7 +137,10 @@ pub fn resolve(
         match Category::parse(entry) {
             Some(cat) => chosen.retain(|_, (r, _)| r.meta().category != cat),
             None => {
-                if !all_rules.iter().any(|r| r.meta().id == entry) {
+                // Custom (always-on) rules are ignoreable by id too.
+                let known = all_rules.iter().any(|r| r.meta().id == entry)
+                    || always_on.iter().any(|r| r.meta().id == entry);
+                if !known {
                     bail!("unknown ignore entry `{entry}`: not a category or rule id");
                 }
                 chosen.remove(entry.as_str());
@@ -144,13 +148,18 @@ pub fn resolve(
         }
     }
 
-    for (id, entry) in overrides {
-        let rule = all_rules
+    // Custom (always-on) rules accept per-rule overrides by id as well.
+    let find_rule = |id: &str| -> Option<Arc<dyn Rule>> {
+        all_rules
             .iter()
             .find(|r| r.meta().id == id)
-            .ok_or_else(|| {
-                anyhow::anyhow!("[rules.{id}]: unknown rule id (typo, or the rule does not exist)")
-            })?;
+            .cloned()
+            .or_else(|| always_on.iter().find(|r| r.meta().id == id).cloned())
+    };
+    for (id, entry) in overrides {
+        let Some(rule) = find_rule(id) else {
+            bail!("[rules.{id}]: unknown rule id (typo, or the rule does not exist)");
+        };
         let severity = match entry.severity.as_deref() {
             None => chosen.get(id.as_str()).map(|(_, s)| *s),
             Some(raw) => match severity_from_config(raw) {
@@ -168,6 +177,29 @@ pub fn resolve(
             None => {
                 chosen.remove(id.as_str());
             }
+        }
+    }
+
+    // Custom rules from .javalint/rules/ are always enabled unless
+    // ignored or overridden to off — the directory's config is the source
+    // of truth.
+    let custom_ignored = |id: &str| -> bool {
+        ignore.iter().any(|entry| {
+            entry == id || Category::parse(entry).is_some_and(|cat| cat == Category::Custom)
+        })
+    };
+    for rule in always_on {
+        let id = rule.meta().id;
+        if chosen.contains_key(id) || custom_ignored(id) {
+            continue;
+        }
+        let severity = overrides
+            .get(id)
+            .and_then(|e| e.severity.as_deref())
+            .and_then(severity_from_config)
+            .unwrap_or(Some(rule.meta().default_severity));
+        if let Some(sev) = severity {
+            chosen.insert(id, (rule.clone(), sev));
         }
     }
 

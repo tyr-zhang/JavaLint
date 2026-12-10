@@ -113,6 +113,7 @@ fn security_preset_resolves() {
         &std::collections::BTreeMap::new(),
         &all,
         &presets(),
+        &[],
     )
     .unwrap();
     assert_eq!(

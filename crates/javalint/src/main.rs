@@ -87,7 +87,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         return init_config();
     }
 
-    let all = javalint_rules::all_rules();
+    let mut all = javalint_rules::all_rules();
 
     match &cli.command {
         Some(Command::Rules) => {
@@ -109,6 +109,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
 
     let (config_path, file) = discover::config_for(&targets)?.unwrap_or_default();
 
+    // Team-defined rules live beside the config: `.javalint/rules/*.toml`.
+    // The directory's configuration is the source of truth for a project.
+    let rules_dir = config_path
+        .parent()
+        .map(|p| p.join("rules"))
+        .unwrap_or_default();
+    let custom = javalint_rules::load_custom_rules(&rules_dir)
+        .with_context(|| format!("in {}", rules_dir.display()))?;
+    all.extend(custom.clone());
+
     let select: Vec<String> = if !cli.select.is_empty() {
         expand_csv(&cli.select)
     } else if file.select.is_empty() {
@@ -120,7 +130,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     ignore.extend(expand_csv(&cli.ignore));
 
     let presets = javalint_rules::presets();
-    let resolved = config::resolve(&select, &ignore, &file.rules, &all, &presets)
+    let resolved = config::resolve(&select, &ignore, &file.rules, &all, &presets, &custom)
         .with_context(|| format!("in {}", config_path.display()))?;
     let settings: HashMap<&'static str, RuleSettings> = config::settings_map(&resolved);
 
@@ -292,16 +302,38 @@ fn init_config() -> Result<ExitCode> {
         anyhow::bail!("{} already exists", path.display());
     }
     std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(dir.join("rules"))?;
+    std::fs::write(
+        dir.join("rules").join("example.toml"),
+        r#"# Team-defined rules. One [[rule]] per check; patterns are Rust regexes
+# matched line-by-line against Java sources. Files in this directory are
+# loaded automatically.
+
+# [[rule]]
+# id = "no-runtime-exec"
+# severity = "error"
+# pattern = 'Runtime\.getRuntime\(\)\.exec'
+# message = "禁止直接执行外部命令"
+
+# [[rule]]
+# id = "no-system-exit"
+# severity = "warning"
+# pattern = 'System\.exit\('
+# message = "业务代码禁止直接退出 JVM"
+"#,
+    )?;
     std::fs::write(
         &path,
-        r#"# javalint configuration
+        r#"# javalint configuration — this directory is the source of truth for a project.
 # Docs: https://github.com/tyrzhang/JavaLint
 
-# Presets: "recommended" (all rules), "alibaba" (Alibaba Java Coding
-# Guidelines), "security" (vulnerability patterns). Entries may also be
-# category names (naming, style, design, errorprone, unused, security)
-# or rule IDs.
-select = ["recommended"]
+# Presets: "checkstyle" (quality checks: defects, complexity, dead code),
+# "security" (vulnerability patterns), "recommended" (all rules).
+# Entries may also be category names or rule IDs.
+select = ["checkstyle"]
+
+# Team-defined rules live in .javalint/rules/*.toml and are always on;
+# disable one with `ignore = ["<id>"]`.
 
 # Disable rules or categories entirely:
 # ignore = ["line-too-long"]

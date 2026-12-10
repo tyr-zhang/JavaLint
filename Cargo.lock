@@ -276,8 +276,11 @@ dependencies = [
 name = "javalint-rules"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "javalint-core",
  "javalint-java",
+ "regex",
+ "serde",
  "toml",
  "tree-sitter",
 ]
