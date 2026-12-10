@@ -162,12 +162,17 @@ pub fn resolve(
 
     // The project manifest (.javalint/rules/*.toml) enables built-in rules
     // and pins severities; it wins over select/ignore, `off` disables.
+    let mut manifest_options: BTreeMap<String, toml::Table> = BTreeMap::new();
     for entry in manifest {
         let Some(rule) = all_rules.iter().find(|r| r.meta().id == entry.id) else {
             bail!("manifest entry `{}`: unknown rule id", entry.id);
         };
+        if !entry.options.is_empty() {
+            manifest_options.insert(entry.id.clone(), entry.options.clone());
+        }
         // Manifest ids are process-lifetime (like rule metas); leak to get
-        // the 'static key the chosen map requires.
+        // the 'static key the chosen map requires. Unconditional insert:
+        // the manifest wins over select defaults (documented layering).
         let id: &'static str = Box::leak(entry.id.clone().into_boxed_str());
         match entry.severity {
             Some(sev) => {
@@ -236,9 +241,12 @@ pub fn resolve(
 
     let mut rules = BTreeMap::new();
     for (id, (rule, severity)) in chosen {
+        // Precedence: [rules.<id>] in javalint.toml wins over manifest
+        // entry options.
         let options = overrides
             .get(id)
             .map(|e| e.options.clone())
+            .or_else(|| manifest_options.get(id).cloned())
             .unwrap_or_default();
         rules.insert(id, (rule, crate::rule::RuleSettings { severity, options }));
     }

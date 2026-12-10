@@ -15,6 +15,7 @@ fn temp_rules_dir(tag: &str, content: &str) -> PathBuf {
 
 fn run_with_custom(
     custom: Vec<Arc<dyn Rule>>,
+    manifest: &[javalint_core::ManifestEntry],
     select: &[&str],
     src: &str,
 ) -> Vec<javalint_core::Violation> {
@@ -33,7 +34,7 @@ fn run_with_custom(
         &all,
         &presets(),
         &custom,
-        &[],
+        manifest,
     )
     .unwrap();
     let settings = config::settings_map(&resolved);
@@ -69,7 +70,7 @@ message = "禁止直接执行外部命令"
     assert_eq!(v[0].message, "禁止直接执行外部命令");
 
     // Always-on: fires even when select is a preset that does not name it.
-    let v = run_with_custom(loaded.rules, &["checkstyle"], src);
+    let v = run_with_custom(loaded.rules, &loaded.manifest, &["checkstyle"], src);
     assert!(v.iter().any(|x| x.rule_id == "no-runtime-exec"));
 }
 
@@ -151,4 +152,26 @@ fn custom_rules_respect_ignore_and_off() {
     .unwrap();
     // [rules.<id>] wins over the manifest.
     assert!(!resolved.rules.contains_key("empty-catch"));
+}
+
+#[test]
+fn manifest_severity_and_options_win_over_select() {
+    // line-too-long is in checkstyle at warning/max=120; the manifest
+    // pins max=5 — the manifest wins over the preset default.
+    let dir = temp_rules_dir(
+        "options",
+        "[[rule]]\nid = \"line-too-long\"\nseverity = \"error\"\nmax = 5\n",
+    );
+    let loaded = load_rules_dir(&dir).unwrap();
+    let src = "class A {\n    String s = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\n}\n";
+    let v = run_with_custom(loaded.rules, &loaded.manifest, &["checkstyle"], src);
+    let found: Vec<&javalint_core::Violation> =
+        v.iter().filter(|x| x.rule_id == "line-too-long").collect();
+    assert_eq!(found.len(), 2, "violations: {v:#?}");
+    assert_eq!(found[0].severity, javalint_core::Severity::Error);
+    assert!(
+        found[0].message.contains("exceeds 5"),
+        "message: {}",
+        found[0].message
+    );
 }

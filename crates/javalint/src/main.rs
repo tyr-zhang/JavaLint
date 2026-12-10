@@ -309,6 +309,22 @@ fn gen_docs(all: &[Arc<dyn Rule>], output_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Rule-tunable options emitted into generated manifests: (key, toml value).
+fn rule_options(id: &str) -> &'static [(&'static str, &'static str)] {
+    match id {
+        "line-too-long" => &[("max", "120")],
+        "method-too-long" => &[("max", "100")],
+        "class-too-long" => &[("max", "200")],
+        "too-many-parameters" => &[("max", "7")],
+        "cyclomatic-complexity" => &[("max", "10")],
+        "deep-nesting" => &[("max", "4")],
+        "constant-name-upper-snake-case" => {
+            &[("allow-names", "[\"log\", \"logger\", \"serialVersionUID\"]")]
+        }
+        _ => &[],
+    }
+}
+
 fn init_config() -> Result<ExitCode> {
     let dir = PathBuf::from(javalint_core::config::CONFIG_DIR);
     let path = dir.join(javalint_core::config::CONFIG_FILE);
@@ -318,22 +334,29 @@ fn init_config() -> Result<ExitCode> {
     std::fs::create_dir_all(&dir)?;
     std::fs::create_dir_all(dir.join("rules"))?;
     // Materialise the real rule manifests: one file per preset, one
-    // [[rule]] entry per rule with its default severity.
+    // [[rule]] entry per rule with its default severity and options,
+    // a self-documenting header, and a template for custom rules.
     let all = javalint_rules::all_rules();
     for (name, ids) in javalint_rules::presets() {
-        let mut body = format!(
-            "# {name} preset — materialised rule manifest.\n# Edit severities or comment out entries to disable; this directory\n# is the source of truth for the project.\n# Regex custom rules also belong here: add a `pattern` to an entry.\n\n"
+        let mut body = String::from(
+            "# 本文件是项目检查配置的唯一事实来源（--init 生成，可自由修改）。\n#\n# 每个条目 [[rule]] 的字段：\n#   id       规则 ID\n#   severity \"error\" | \"warning\" | \"off\"（off = 关闭该规则）\n#   pattern  可选；填了即为【自定义正则规则】，逐行匹配 Java 源码\n#   message  可选；自定义规则的提示消息\n#   其余键   透传给规则作为参数（见下方 max / allow-names 示例）\n#\n# 禁用一条规则：注释掉整段，或把 severity 改为 \"off\"。\n# 本文件的条目优先于 javalint.toml 的 select/ignore；\n# javalint.toml 的 [rules.<id>] 又优先于本文件。\n\n",
         );
         for id in ids {
-            let severity = all
-                .iter()
-                .find(|r| r.meta().id == id)
-                .map(|r| r.meta().default_severity.label())
+            let meta = all.iter().find(|r| r.meta().id == id).map(|r| r.meta());
+            let severity = meta
+                .map(|m| m.default_severity.label())
                 .unwrap_or("warning");
             body.push_str(&format!(
-                "[[rule]]\nid = \"{id}\"\nseverity = \"{severity}\"\n\n"
+                "[[rule]]\nid = \"{id}\"\nseverity = \"{severity}\"\n"
             ));
+            for (key, value) in rule_options(id) {
+                body.push_str(&format!("{key} = {value}\n"));
+            }
+            body.push('\n');
         }
+        body.push_str(
+            "# ─── 新增自定义规则示例（取消注释即可生效）───\n# [[rule]]\n# id = \"no-system-exit\"\n# severity = \"warning\"\n# pattern = 'System\\.exit\\('\n# message = \"业务代码禁止直接退出 JVM\"\n",
+        );
         std::fs::write(dir.join("rules").join(format!("{name}.toml")), body)?;
     }
     std::fs::write(
