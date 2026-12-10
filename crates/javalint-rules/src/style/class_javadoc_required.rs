@@ -4,7 +4,6 @@
 //! `@author` tag identifying the responsible author.
 
 use javalint_core::{rule_meta, Pass, RawFinding, Rule, RuleContext};
-use tree_sitter::Node;
 
 const DOCS: &str = r#"
 # class-javadoc-required

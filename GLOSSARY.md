@@ -9,7 +9,7 @@ The unit of checking: a named, individually configurable analysis that inspects 
 _Avoid_: Check (Checkstyle vocabulary), inspection, linter rule
 
 **Category**:
-A grouping of rules by purpose. The five categories are `naming`, `style`, `design`, `errorprone`, `unused`. The split preserves the Checkstyle-vs-PMD flavor of the two rule families but is not a 1:1 mapping to either tool.
+A grouping of rules by purpose. The categories are `naming`, `style`, `design`, `errorprone`, `unused`, and `security`. The first five preserve the Checkstyle-vs-PMD flavor of the two rule families; `security` holds vulnerability-pattern rules (SpotBugs/Semgrep-flavored). Categories are not a 1:1 mapping to any external tool.
 _Avoid_: rule set, family, group
 
 **Violation**:

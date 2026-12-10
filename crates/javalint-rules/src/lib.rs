@@ -6,6 +6,7 @@
 pub mod design;
 pub mod errorprone;
 pub mod naming;
+pub mod security;
 pub mod style;
 pub mod unused;
 
@@ -21,6 +22,7 @@ pub fn all_rules() -> Vec<Arc<dyn Rule>> {
     rules.extend(style::rules());
     rules.extend(errorprone::rules());
     rules.extend(unused::rules());
+    rules.extend(security::rules());
     rules
 }
 
@@ -75,6 +77,18 @@ pub fn presets() -> javalint_core::Presets {
             "unused-import",
             "unused-local-variable",
             "unused-private-field",
+        ],
+    );
+    presets.insert(
+        "security",
+        vec![
+            "hardcoded-credential",
+            "weak-hash",
+            "weak-encryption",
+            "predictable-random",
+            "sql-injection-concat",
+            "insecure-deserialization",
+            "xxe-unsafe-xml",
         ],
     );
     presets

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use javalint_core::{Engine, Rule, RuleSettings, Violation};
 
 /// Shared harness: run a rule set over one in-memory Java source.
+#[allow(dead_code)]
 pub fn run_rules(rules: Vec<Arc<dyn Rule>>, src: &str) -> Vec<Violation> {
     let source = javalint_java::SourceFile::new(PathBuf::from("Test.java"), src.to_string());
     let parsed = javalint_java::parse(&source);
@@ -22,6 +23,7 @@ pub fn run_rules(rules: Vec<Arc<dyn Rule>>, src: &str) -> Vec<Violation> {
 }
 
 /// Asserts a source is clean for the given rules.
+#[allow(dead_code)]
 pub fn expect_clean(rules: Vec<Arc<dyn Rule>>, src: &str) {
     let violations = run_rules(rules, src);
     assert!(
@@ -31,6 +33,7 @@ pub fn expect_clean(rules: Vec<Arc<dyn Rule>>, src: &str) {
 }
 
 /// Ruleset minus one rule — for fixtures that predate a stricter rule.
+#[allow(dead_code)]
 pub fn without(all: Vec<Arc<dyn Rule>>, id: &str) -> Vec<Arc<dyn Rule>> {
     all.into_iter().filter(|r| r.meta().id != id).collect()
 }

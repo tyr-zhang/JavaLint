@@ -200,12 +200,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
     };
 
     if cli.format == Format::Stylish {
+        let enabled = settings.len();
         println!(
             "Checked {} file{} with {} rule{}.",
             file_count,
             if file_count == 1 { "" } else { "s" },
-            engine.rule_count(),
-            if engine.rule_count() == 1 { "" } else { "s" },
+            enabled,
+            if enabled == 1 { "" } else { "s" },
         );
     }
 
@@ -252,6 +253,7 @@ fn gen_docs(all: &[Arc<dyn Rule>], output_dir: &Path) -> Result<()> {
         javalint_core::Category::Design,
         javalint_core::Category::Errorprone,
         javalint_core::Category::Unused,
+        javalint_core::Category::Security,
     ] {
         index.push_str(&format!(
             "## {}\n\n| Rule | Severity | Description |\n|---|---|---|\n",

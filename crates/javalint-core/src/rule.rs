@@ -35,6 +35,7 @@ pub enum Category {
     Design,
     Errorprone,
     Unused,
+    Security,
 }
 
 impl Category {
@@ -45,6 +46,7 @@ impl Category {
             Category::Design => "design",
             Category::Errorprone => "errorprone",
             Category::Unused => "unused",
+            Category::Security => "security",
         }
     }
 
@@ -55,6 +57,7 @@ impl Category {
             "design" => Some(Category::Design),
             "errorprone" => Some(Category::Errorprone),
             "unused" => Some(Category::Unused),
+            "security" => Some(Category::Security),
             _ => None,
         }
     }

@@ -4,7 +4,6 @@
 //! of string concatenation — each `+` creates a new String.
 
 use javalint_core::{rule_meta, Pass, RawFinding, Rule, RuleContext};
-use javalint_java::walk;
 use tree_sitter::Node;
 
 const DOCS: &str = r#"
@@ -73,7 +72,6 @@ impl Rule for StringConcatInLoop {
         if !inside_loop(node) {
             return vec![];
         }
-        let text = ctx.text();
         let mut cursor = node.walk();
         let has_string_literal = node
             .children(&mut cursor)
