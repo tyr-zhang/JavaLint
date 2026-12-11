@@ -173,3 +173,47 @@ pub fn arguments_of<'tree>(node: Node<'tree>) -> Option<Node<'tree>> {
     }
     result
 }
+
+/// Word-boundary identifier names appearing in `text` (outside string
+/// literals). Used for intra-procedural taint heuristics.
+pub fn identifiers_outside_strings(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+    let mut out = Vec::new();
+    let mut in_string = false;
+    let mut start: Option<usize> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            in_string = !in_string;
+            if let Some(s) = start.take() {
+                push_ident(&mut out, &text[s..i]);
+            }
+            i += 1;
+            continue;
+        }
+        if in_string {
+            i += 1;
+            continue;
+        }
+        if is_ident(b) {
+            if start.is_none() {
+                start = Some(i);
+            }
+        } else if let Some(s) = start.take() {
+            push_ident(&mut out, &text[s..i]);
+        }
+        i += 1;
+    }
+    if let Some(s) = start.take() {
+        push_ident(&mut out, &text[s..]);
+    }
+    out
+}
+
+fn push_ident(out: &mut Vec<String>, word: &str) {
+    if !word.is_empty() && !out.contains(&word.to_string()) {
+        out.push(word.to_string());
+    }
+}

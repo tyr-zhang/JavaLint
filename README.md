@@ -104,13 +104,15 @@ try {
 `unused`, `security`, `custom` (team-defined regex rules). See [docs/rules/index.md](docs/rules/index.md) for the full list
 with examples.
 
-## Project rule manifests
+## Project rule manifests + Lua rules
 
 `javalint --init` scaffolds `.javalint/` with the **real** rule manifests —
 `rules/checkstyle.toml` and `rules/security.toml`, one `[[rule]]` entry per
 rule with its severity. That directory is the project's source of truth:
-edit severities, comment out entries, or add custom regex rules (a
-`pattern` field) — manifest entries win over `select`/`ignore`, and
+edit severities, comment out entries, add custom regex rules (a `pattern`
+field), or write full syntax-tree rules as **Lua scripts**
+(`rules/*.lua` — sandboxed Lua 5.4, the script receives the file's parse
+tree as tables). Manifest entries win over `select`/`ignore`, and
 `javalint.toml` `[rules.<id>]` overrides win over the manifest. See
 [docs/checkstyle-preset.md](docs/checkstyle-preset.md).
 

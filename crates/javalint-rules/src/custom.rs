@@ -136,8 +136,9 @@ fn leak(s: &str) -> &'static str {
     Box::leak(s.to_string().into_boxed_str())
 }
 
-/// Loads every `*.toml` under `dir` (created by `--init` as
-/// `.javalint/rules/`). Missing directory yields an empty manifest.
+/// Loads every `*.toml` (manifest/regex entries) and `*.lua` (scripted
+/// rules) under `dir` (created by `--init` as `.javalint/rules/`).
+/// Missing directory yields an empty manifest.
 pub fn load_rules_dir(dir: &Path) -> Result<LoadedRules> {
     let mut loaded = LoadedRules {
         rules: Vec::new(),
@@ -152,6 +153,7 @@ pub fn load_rules_dir(dir: &Path) -> Result<LoadedRules> {
         .filter(|p| p.extension().is_some_and(|e| e == "toml"))
         .collect();
     entries.sort();
+    entries.retain(|p| p.extension().is_some_and(|e| e == "toml"));
     for path in entries {
         let raw = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read rule file {}", path.display()))?;
@@ -211,5 +213,6 @@ pub fn load_rules_dir(dir: &Path) -> Result<LoadedRules> {
             }
         }
     }
+    loaded.rules.extend(crate::lua_rule::load_lua_rules(dir)?);
     Ok(loaded)
 }

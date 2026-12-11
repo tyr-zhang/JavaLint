@@ -49,3 +49,32 @@ The directory is the project's source of truth:
   (`message` optional), matched line-by-line against Java sources
 - `javalint.toml` `[rules.<id>]` still overrides the manifest afterwards
 - suppressions work the same as for built-in rules
+
+## Lua rules (`.javalint/rules/*.lua`)
+
+For checks that need the syntax tree, drop a Lua script next to the TOML
+manifests. The script declares a `RULE` metadata table and a `check(ctx)`
+function; the engine walks the file and hands it the syntax tree as Lua
+tables (node = `kind`/`text`/`line`/`col`/`children`/...).
+
+```lua
+-- .javalint/rules/no-exit.lua
+RULE = { id = "no-system-exit", severity = "error",
+         description = "业务代码禁止直接退出 JVM" }
+local function visit(node, fn)
+  fn(node)
+  for _, child in ipairs(node.children or {}) do visit(child, fn) end
+end
+function check(ctx)
+  visit(ctx.root, function(node)
+    if node.kind == "method_invocation" and node.text:find("%.exit%(") then
+      ctx:report(node.line, "业务代码禁止直接退出 JVM")
+    end
+  end)
+end
+```
+
+- runs in a sandboxed Lua 5.4 (coroutine/table/string/math only — no io/os)
+- script errors skip the file for that rule and go to stderr; the run
+  never crashes because of a script
+- suppression comments work the same as for built-in rules

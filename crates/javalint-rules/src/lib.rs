@@ -6,6 +6,7 @@
 pub mod custom;
 pub mod design;
 pub mod errorprone;
+pub mod lua_rule;
 pub mod naming;
 pub mod security;
 pub mod style;
