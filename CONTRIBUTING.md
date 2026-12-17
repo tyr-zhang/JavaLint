@@ -1,25 +1,34 @@
 # Contributing to javalint
 
-## Adding a rule
+## Adding a built-in rule
 
-1. Create a module under `crates/javalint-rules/src/<category>/<rule_name>.rs`
-   (category is one of `naming`, `style`, `design`, `errorprone`, `unused`).
-2. The rule struct implements `Rule` with three things:
-   - `rule_meta!` declaring a kebab-case `id`, the category, the default
-     severity, a one-line description, and a `DOCS` const.
-   - a `pass()`: `Pass::Nodes(&[...])` for node-kind subscriptions, or
-     `Pass::File` for whole-file rules.
-   - a `check()` returning `Vec<RawFinding>` (byte range + message).
-3. The `DOCS` const is the single source of truth for the rule's
-   documentation page: it must contain a short rationale and ❌ Bad /
-   ✅ Good code examples. Run `javalint gen-docs docs/rules` to regenerate
-   pages after edits.
-4. Add test cases in `crates/javalint-rules/tests/<category>.rs`: at least
-   one clean source and one flagging source, asserting the exact rule id
-   (and line where meaningful). Every rule must have docs + tests — PRs
-   adding rules without both are rejected.
+1. Add a `RuleMeta` entry to `BUILTIN_RULES` in `src/rules.rs`. Choose a
+   stable kebab-case id, a category (`convention`, `correctness`, `security`,
+   `style`), a default severity, and the strategies that enable it.
+2. Add a check function in `src/rules/builtins.rs` and register it in
+   `apply()`. Use `each_node()` for AST checks or `ctx.report_at()` for
+   line-based checks. Rules receive a `CheckCtx` with the source text, the
+   tree root, and the resolved settings/options.
+3. Add a pass/fail integration test in `tests/integration.rs`: a Java fixture
+   that is flagged and one that is clean. Include the rule id in the
+   assertion.
+4. Document the rule in `docs/rules.md` (id, default severity, options,
+   rationale, limitations).
 
-## Quality gates (all must pass before merge)
+Rules must be syntax-level: no filesystem, environment, or network access,
+no cross-file analysis. Prefer false negatives over false positives. If a
+check needs full type information, it belongs in another tool.
+
+## Adding a custom rule in your own project
+
+No code change is needed. Add `.javalint/rules/custom/<name>.toml` with
+`[[rule]]` entries. Set `kind` to `regex`, `ast`, `script`, or a template name;
+see [docs/rules.md](docs/rules.md) for every parameter. AST rules use tree-sitter
+queries and `where` predicates backed by `src/symbols.rs`; script rules are
+sandboxed Lua in `src/rules/script.rs`. An invalid rule is a configuration
+error (exit `2`), not a silently skipped rule.
+
+## Quality gates
 
 ```bash
 cargo fmt --all --check
@@ -27,20 +36,24 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Conventions
+Integration tests invoke javac, so a JDK must be on `PATH`. Tests create and
+remove their own temporary projects.
 
-- Rule IDs are kebab-case and category-independent (e.g. `empty-catch`).
-- Rule IDs never change once released; deprecate instead.
-- Rules are syntax-level only: no type resolution, no cross-file analysis
-  (see `docs/adr/0001-tree-sitter-java-syntax-level.md`). If a rule needs
-  type information, it does not belong in javalint v1.
-- Rules must not read the filesystem, environment, or network.
-- Prefer false negatives over false positives: a flagged violation must be
-  worth a human's time.
+## Changing the compile phase
 
-## tree-sitter-java gotchas
+`src/compile.rs` parses javac's English diagnostics into structured findings.
+If you change the javac invocation, keep these invariants:
 
-See `crates/javalint-rules/src/util.rs` and existing rules for the known
-quirks: interface fields are `constant_declaration`, `modifiers` is not a
-named field on declarations, keyword tokens are anonymous children, and
-`catch_clause`'s block should be located by child kind.
+- class files go to a temporary directory, never the user's tree;
+- English diagnostics are forced via `-J-Duser.language=en`;
+- syntax errors are never downgraded by `ignore_missing_dependencies`;
+- the source excerpt/caret becomes the diagnostic's `hint`.
+
+Add a unit test in `compile.rs` for any new diagnostic shape.
+
+## Architecture
+
+See [docs/architecture.md](docs/architecture.md),
+[ADR 0002](docs/adr/0002-two-phase-compile-and-lint.md),
+[ADR 0003](docs/adr/0003-three-rule-tiers.md), and
+[ADR 0004](docs/adr/0004-default-best-practice-pack.md).

@@ -1,0 +1,20 @@
+# Built-in rule settings. Uncomment an entry to override a default.
+# `enabled = false` or `severity = "off"` disables a rule; `enabled = true`
+# enables a rule outside the selected strategy.
+
+# [rules."system-out-print"]
+# severity = "warning"
+
+# [rules."transactional-annotation"]
+# severity = "warning"
+
+# [rules."boxed-number-equality"]
+# severity = "error"
+# options = { types = ["Integer", "Long", "Short", "Byte", "Character", "Boolean", "Float", "Double"] }
+
+# [rules."line-too-long"]
+# severity = "warning"
+# options = { max = 120 }
+
+# [rules."todo-comment"]
+# severity = "warning"

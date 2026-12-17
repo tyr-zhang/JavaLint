@@ -1,140 +1,136 @@
 # javalint
 
-A fast Java linter written in Rust, combining the two rule families familiar
-from Checkstyle (style and convention checking) and PMD (defect and design
-checking). One binary, no JVM required.
+A **compile-first** Java linter. Every run has two phases:
+
+1. **Compile** — all discovered `.java` files go to `javac` in one batch, into
+   a temporary directory. Real syntax and type errors are reported with the
+   compiler's source excerpt and caret.
+2. **Lint** — a tree-sitter-java parse drives built-in convention/correctness
+   rules and project-local rules in `.javalint/rules/`.
 
 ```text
-src/main/java/com/acme/OrderService.java
-  66:37   error   Empty catch block: handle the exception or rethrow it.  empty-catch
- 120:9    warning Import out of order: import java.util.List; ...         import-order
+src/OrderService.java:66:9 error [syntax-error] ';' expected
+      Order o = new Order()
+                         ^
+src/OrderService.java:120:9 warning [system-out-print] Use a logger instead of System.out/err.
+src/OrderService.java:131:13 error [boxed-number-equality] Boxed numbers compared with ==/!=.
 
-✖ 2 problems (1 error, 1 warning)
-Checked 379 files with 25 rules.
+✖ 3 problems (2 errors, 1 warning) · checked 379 files with 7 rules
 ```
 
-## Why javalint
+Unlike a parser-only linter, javalint will not tell you "no problems" for code
+that cannot compile. Unlike a bare `javac` invocation, it gives you one
+unified, configurable report.
 
-- **Fast**: a full run over a 379-file project takes ~1 second, in parallel.
-- **One static binary**: no JVM, no plugin downloads, no classpath.
-- **Two rule families**: style/convention (Checkstyle-flavored) and
-  defect/design (PMD-flavored), unified under one configuration.
-- **Error-tolerant**: files that do not parse report a `syntax-error`
-  violation instead of crashing the run.
+**Out of the box:** even without a config file, javalint enables 10 built-in
+rules and a shipped best-practice pack targeting mistakes common in generated
+Java code — `String` identity comparison, boxed constructors, `Thread.sleep`,
+SQL concatenation, mutable static collections, missing switch defaults and
+fall-through. Running `javalint --init` materialises that pack into
+`.javalint/rules/custom/best-practices.toml` so you can tune or disable each
+rule. See [docs/rules.md](docs/rules.md).
 
-## Install
+## Requirements
+
+- A JDK on `PATH` for the compile phase (`javac`). Tested with JDK 21;
+  `--release` can target older Java versions.
+- No JVM is needed for the lint phase itself: set `compile.enabled = false`
+  (or pass `--no-compile`) to run without a JDK.
+
+## Quick start
 
 ```bash
-cargo install javalint        # from crates.io (once published)
-# or download a prebuilt binary from GitHub Releases
+javalint --init                 # scaffold .javalint/ in the current directory
+javalint                        # compile + lint the current directory
+javalint src/main/java          # check specific targets
+javalint --no-compile --strict  # parser-based lint, warnings fail too
+javalint --format json          # machine-readable report
+javalint rules                  # list rules and the active strategy
 ```
 
-Supported platforms: macOS (arm64, x86_64), Linux (x86_64).
-
-## Usage
-
-```bash
-javalint                              # check the current directory
-javalint src/                         # check specific targets
-javalint --strict                     # fail on warnings too
-javalint --format json src/           # machine-readable output
-javalint --format sarif src/          # GitHub code scanning (SARIF 2.1.0)
-javalint --format checkstyle src/     # Checkstyle XML for CI/IDE integration
-javalint --ignore naming --select errorprone   # flag overrides
-javalint rules                        # list all rules
-javalint --init                       # scaffold .javalint/javalint.toml
-javalint gen-docs docs/rules          # generate rule documentation pages
-```
-
-Exit codes: `0` clean (warnings allowed), `1` error-severity violations
-found (or any violation with `--strict`), `2` tool error.
+Exit codes: `0` clean, `1` errors found (or any warning with `--strict`),
+`2` tool/configuration error.
 
 ## Configuration
 
-javalint discovers `.javalint/javalint.toml` by walking up from the target
-path; the nearest one applies. Without a config file, the `recommended`
-preset is used.
+javalint walks up from the first target to find the nearest
+`.javalint/config.toml`. One config applies to the whole run; there is no
+cascading.
 
 ```toml
-# .javalint/javalint.toml
-select = ["recommended"]        # preset, category names, or rule IDs
-ignore = ["line-too-long"]      # disable rules or categories
+[compile]
+enabled = true
+# release = "17"
+encoding = "UTF-8"
+classpath = ["lib/deps.jar"]
+ignore_missing_dependencies = false
 
-[rules.line-too-long]           # per-rule overrides and options
-max = 100
-
-[rules.empty-catch]
-severity = "warning"
+[lint]
+preset = "recommended"          # minimal | recommended | all
+rules_dir = "rules"             # relative to .javalint/
+enable = []                     # extra rule ids
+disable = ["line-too-long"]     # rule ids to turn off
 ```
 
-Severities are `error` (fails CI), `warning` (reported, does not fail), and
-`off` (disables the rule). A non-off severity in `[rules.<id>]` enables a
-rule that is not selected.
+The rules directory is split into built-in settings and team rules:
 
-### Presets
-
-```bash
-javalint --select checkstyle src/  # quality checks: defects, complexity, dead code
-javalint --select security src/    # vulnerability patterns (SpotBugs/Semgrep-style)
+```text
+.javalint/
+├── config.toml
+└── rules/
+    ├── builtin.toml           # [rules.<id>] severity/options/enabled
+    └── custom/
+        ├── no-todo.toml       # [[rule]] entries, kind selects the tier
+        └── scripts/           # Lua scripts referenced by script_path
 ```
 
-- `recommended` — every rule at its default severity
-- `alibaba` — 32 rules covering the syntax-checkable items of the Alibaba
-  Java Coding Guidelines (【强制】→error, 【推荐】→warning);
-  see [docs/alibaba-coverage.md](docs/alibaba-coverage.md)
-- `security` — 7 vulnerability patterns (hardcoded credentials, weak
-  crypto, SQL injection concatenation, XXE, insecure deserialization);
-  see [docs/security-coverage.md](docs/security-coverage.md)
+Project rules support four tiers via `kind`: `regex` (line patterns), `ast`
+(tree-sitter query + type predicates), `script` (sandboxed Lua), and eight
+parameterised built-in templates. That means a team can add a check like
+"declared `Integer` compared with `==`" without rebuilding javalint.
 
-## Suppression
+Full reference: [docs/configuration.md](docs/configuration.md).
 
-```java
-// javalint-disable-next-line empty-catch  (best-effort cleanup)
-try {
-    cleanup();
-} catch (IOException e) {
-}
+## Built-in rules
 
-/* javalint-disable-file */   // silences the whole file
-```
+| Rule | What it catches | Default | Strategies |
+| --- | --- | --- | --- |
+| `system-out-print` | `System.out/err.print*` instead of a logger | warning | minimal, recommended |
+| `transactional-annotation` | `@Transactional` usage for boundary review | warning | minimal, recommended |
+| `boxed-number-equality` | `Integer`/other wrappers compared with `==`/`!=` | error | minimal, recommended |
+| `empty-catch` | Empty catch blocks | error | recommended |
+| `print-stack-trace` | `printStackTrace()` instead of a logger | warning | recommended |
+| `hardcoded-credential` | String literals assigned to password/secret/token names | error | recommended |
+| `line-too-long` | Lines over `max` characters (default 120) | warning | recommended |
+| `switch-without-default` | Switch without a default branch | warning | recommended |
+| `switch-fallthrough` | Case that falls through to the next case | warning | recommended |
+| `mutable-static-field` | Non-final static collection field | warning | recommended |
+| `todo-comment` | TODO/FIXME comments | warning | all |
 
-## Rules
+Details, options, and custom-rule syntax: [docs/rules.md](docs/rules.md).
 
-44 built-in rules in 7 categories: `naming`, `style`, `design`, `errorprone`,
-`unused`, `security`, `custom` (team-defined regex rules). See [docs/rules/index.md](docs/rules/index.md) for the full list
-with examples.
+## How the two phases differ
 
-## Project rule manifests + Lua rules
-
-`javalint --init` scaffolds `.javalint/` with the **real** rule manifests —
-`rules/checkstyle.toml` and `rules/security.toml`, one `[[rule]]` entry per
-rule with its severity. That directory is the project's source of truth:
-edit severities, comment out entries, add custom regex rules (a `pattern`
-field), or write full syntax-tree rules as **Lua scripts**
-(`rules/*.lua` — sandboxed Lua 5.4, the script receives the file's parse
-tree as tables). Manifest entries win over `select`/`ignore`, and
-`javalint.toml` `[rules.<id>]` overrides win over the manifest. See
-[docs/checkstyle-preset.md](docs/checkstyle-preset.md).
-
-## Java version support
-
-javalint parses Java 8 through Java 21 syntax (records, sealed classes,
-switch patterns, text blocks, unnamed variables) with a single grammar; see
-[ADR 0001](docs/adr/0001-tree-sitter-java-syntax-level.md) for the frontend
-decision.
+- javac is authoritative for compilation. Its diagnostics keep their file,
+  line, and source excerpt; javalint forces English diagnostics so parsing is
+  locale-independent.
+- The lint phase is syntax-level. `boxed-number-equality` tracks declared
+  local/field/parameter types, but there is no full type resolution or
+  cross-file analysis.
+- Parse errors are reported as `syntax-error` when the compile phase is off;
+  with javac enabled, its diagnostics are the single source of truth.
+- Files that cannot be read as UTF-8 are reported to stderr and skipped.
 
 ## Development
 
 ```bash
-cargo test --workspace                    # run all tests
-cargo clippy --all-targets -- -D warnings # lint the linter
-cargo fmt --all --check                   # formatting
+cargo test --workspace
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all --check
 ```
 
-Adding a rule: one module under `crates/javalint-rules/src/<category>/`, a
-`DOCS` const with bad/good examples, pass/fail test cases, and registration
-in the category's `rules()` list. See `CONTRIBUTING` conventions encoded in
-the existing rules.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for adding rules and
+[docs/architecture.md](docs/architecture.md) for the design.
 
 ## License
 

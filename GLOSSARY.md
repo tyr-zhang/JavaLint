@@ -1,41 +1,83 @@
-# JavaLint
+# Glossary
 
-A Java linter written in Rust: it parses Java source and reports violations of configurable rules. Positioned as an open-source product combining the two rule families familiar from Checkstyle (style/convention checking) and PMD (defect/design checking).
+## Compile Phase
 
-## Language
+The javac-backed stage that answers "does this code compile?". Produces
+`syntax-error`, `javac-error`, `javac-warning`, and `javac-dependency`
+diagnostics. _Avoid_: syntax check
 
-**Rule**:
-The unit of checking: a named, individually configurable analysis that inspects Java source and reports zero or more violations. Identifiers are kebab-case (e.g. `empty-catch`).
-_Avoid_: Check (Checkstyle vocabulary), inspection, linter rule
+## Lint Phase
 
-**Category**:
-A grouping of rules by purpose. The categories are `naming`, `style`, `design`, `errorprone`, `unused`, `security`, and `custom`. The first five preserve the Checkstyle-vs-PMD flavor of the two rule families; `security` holds vulnerability-pattern rules; `custom` holds team-defined regex rules loaded from `.javalint/rules/`. Categories are not a 1:1 mapping to any external tool.
-_Avoid_: rule set, family, group
+The tree-sitter-backed stage that reports convention and correctness rules,
+including team-defined regex rules under `.javalint/rules/custom/`.
+_Avoid_: style check, static analysis
 
-**Violation**:
-A single finding: one rule failing at one source location (file, line, column) with a message.
-_Avoid_: problem, issue, diagnostic, finding, error
+## Rule
 
-**Severity**:
-A rule's configured weight: `error`, `warning`, or `off`. `off` disables the rule entirely.
-_Avoid_: priority, level
+A named, individually configurable check. Kebab-case ids are stable across
+releases. Built-in rules are compiled into the binary; custom rules are loaded
+from the project's `.javalint/rules/custom/`. _Avoid_: check, inspection
 
-**Suppression**:
-An in-source comment that silences violations: line-level (`// javalint-disable-next-line [rule-id...]`) or file-level (`/* javalint-disable-file */`).
-_Avoid_: exclude, ignore comment, noqa
+## Rule Kind
 
-**Config Root**:
-The nearest ancestor directory containing a `.javalint/` directory, discovered by walking upward from each target. Exactly one configuration applies per run; there is no per-directory cascading.
-_Avoid_: project root, home directory
+The `kind` field of a custom rule, selecting its analysis tier: `regex`
+(line pattern), `ast` (tree-sitter query), `script` (sandboxed Lua), or a
+parameterised built-in template. _Avoid_: rule type, engine
 
-**Target**:
-A file or directory passed on the command line to be checked. Within targets, file selection respects `.gitignore`.
-_Avoid_: input, path, scope
+## Template
 
-**Preset**:
-A named, shipped bundle of rule selections that a config can enable wholesale. v1 ships exactly one: `recommended`.
-_Avoid_: profile, ruleset (PMD vocabulary), suite
+A built-in analyser exposed with configurable parameters via `kind` (for
+example `forbidden-call` with `names` and `receivers`). No code execution.
+_Avoid_: preset, strategy
 
-**Parse Error**:
-A target file's failure to parse fully. Reported as a `syntax-error` violation at the first error location; the run continues on the partial tree rather than aborting.
-_Avoid_: compile error, invalid file
+## Default Pack
+
+The shipped best-practice rule set used only when a project has no
+`.javalint/config.toml`. `javalint --init` materialises it under
+`rules/custom/`, after which it behaves like any other project rule.
+_Avoid_: global config, implicit ruleset
+
+## Symbol Table
+
+A same-file map of declared variable name → declared type text, built from
+locals, fields, parameters, and enhanced-for variables. Backs AST `where`
+type predicates and `ctx:type_of(node)` in scripts. Not full type resolution.
+_Avoid_: type registry, semantic model
+
+## Strategy
+
+A shipped bundle that enables a set of built-in rules at once: `minimal`,
+`recommended`, or `all`. _Avoid_: preset, profile, ruleset
+
+## Diagnostic
+
+One finding from either phase: phase, optional file, line, column, severity,
+rule id, message, and optional source excerpt hint. _Avoid_: violation,
+problem, issue
+
+## Severity
+
+`error` (fails the run), or `warning` (reported; fails only with `--strict`).
+`off` in a rule's settings disables the rule. _Avoid_: priority, level
+
+## Config Root
+
+The directory containing `.javalint/`, found by walking up from the first
+target. Exactly one config applies per run; there is no cascading.
+_Avoid_: project root
+
+## Target
+
+A file or directory passed on the command line. File discovery respects
+`.gitignore`. _Avoid_: input, scope
+
+## Config Root vs. Rules Directory
+
+`config.toml` controls the phases; `rules/builtin.toml` sets severities and
+options; `rules/custom/*.toml` defines project-specific line rules. All paths
+are relative to the config root's `.javalint/` directory.
+
+## Hint
+
+The javac source excerpt or caret line attached to a compile diagnostic.
+_Avoid_: detail, note

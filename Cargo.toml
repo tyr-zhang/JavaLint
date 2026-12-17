@@ -1,29 +1,21 @@
-[workspace]
-resolver = "2"
-members = [
-    "crates/javalint-java",
-    "crates/javalint-core",
-    "crates/javalint-rules",
-    "crates/javalint",
-]
-
-[workspace.package]
-version = "0.1.0"
+[package]
+name = "javalint"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
+description = "Compile-first Java linter with project-local rules"
 
-[workspace.dependencies]
-tree-sitter = "0.23"
-tree-sitter-java = "0.23"
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ignore = "0.4"
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
-anyhow = "1"
-clap = { version = "4", features = ["derive"] }
-rayon = "1"
-regex = "1"
-mlua = { version = "0.10", features = ["lua54", "vendored"] }
-ignore = "0.4"
+tree-sitter = "0.23"
+tree-sitter-java = "0.23"
 
 [profile.release]
 lto = true

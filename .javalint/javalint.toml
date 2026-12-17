@@ -1,2 +1,0 @@
-# javalint configuration (dogfooding)
-select = ["recommended"]

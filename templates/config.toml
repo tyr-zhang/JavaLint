@@ -1,0 +1,18 @@
+# javalint v2 — project-local configuration
+
+# Phase 1: real compilation. javac compiles every discovered .java file into
+# a temporary directory; the repository is never modified.
+[compile]
+enabled = true
+# release = "17"            # default: the installed JDK's release
+encoding = "UTF-8"
+classpath = []              # entries relative to this config's parent dir
+ignore_missing_dependencies = false
+
+# Phase 2: lint rules. Strategies are built into the binary; the rules/
+# directory holds per-rule settings and team-defined rules.
+[lint]
+preset = "recommended"      # minimal | recommended | all
+rules_dir = "rules"
+enable = []                 # extra built-in/custom rule ids
+disable = []                # rule ids to turn off

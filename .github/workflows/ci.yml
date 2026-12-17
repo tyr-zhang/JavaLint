@@ -13,10 +13,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --workspace
-      - name: Dogfood (lint own sources)
+      - name: Smoke test the release binary
         run: |
           cargo build --release
-          ./target/release/javalint crates/javalint-java/src crates/javalint-core/src crates/javalint-rules/src crates/javalint/src
+          mkdir -p /tmp/javalint-smoke
+          printf 'class Demo { void f() { System.out.println("x"); } }\n' > /tmp/javalint-smoke/Demo.java
+          set +e
+          ./target/release/javalint /tmp/javalint-smoke > /tmp/javalint-smoke/report.txt
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -q 'system-out-print' /tmp/javalint-smoke/report.txt

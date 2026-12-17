@@ -1,0 +1,66 @@
+# Default best-practice rules for Java code (especially generated code).
+#
+# Loaded automatically only when a project has no `.javalint/config.toml`.
+# `javalint --init` materialises this file as
+# `.javalint/rules/best-practices.toml`, where every rule can be disabled or
+# retuned by id (`severity = "off"` or `lint.disable`).
+
+# String identity comparison is almost always a bug.
+[[rule]]
+id = "default-string-equality"
+kind = "typed-equality"
+types = ["String"]
+operators = ["==", "!="]
+severity = "error"
+message = "Compare strings with equals(), not ==/!=."
+
+# Deprecated boxed/String constructors create needless objects and confuse
+# identity/value semantics.
+[[rule]]
+id = "default-deprecated-boxed-constructor"
+kind = "forbidden-constructor"
+names = ["String", "Integer", "Long", "Short", "Byte", "Boolean", "Character", "Float", "Double"]
+severity = "warning"
+message = "Use literals or valueOf() instead of boxed/String constructors."
+
+# java.util.Random is predictable; security-sensitive code needs SecureRandom.
+[[rule]]
+id = "default-weak-random"
+kind = "forbidden-constructor"
+names = ["Random"]
+severity = "warning"
+message = "Use SecureRandom for security-sensitive randomness."
+
+# Losing the exception type loses the reason the call failed.
+[[rule]]
+id = "default-generic-exception"
+kind = "forbidden-constructor"
+names = ["Exception", "RuntimeException"]
+severity = "warning"
+message = "Throw a specific exception type instead of Exception/RuntimeException."
+
+# Blocking sleeps are a common generated-code shortcut that makes tests and
+# services fragile.
+[[rule]]
+id = "default-thread-sleep"
+kind = "forbidden-call"
+names = ["sleep"]
+receivers = ["Thread"]
+severity = "warning"
+message = "Avoid Thread.sleep in production code."
+
+# SQL assembled with concatenation is the classic injection sink.
+[[rule]]
+id = "default-sql-concat"
+kind = "regex"
+pattern = '(?i)(select|insert\s+into|update|delete\s+from)[^\n]*"\s*\+'
+severity = "warning"
+message = "Use PreparedStatement placeholders instead of SQL string concatenation."
+
+# Generated code often retains planning comments; remove them before shipping.
+[[rule]]
+id = "default-todo-comment"
+kind = "regex"
+pattern = '(TODO|FIXME)'
+severity = "warning"
+message = "Resolve TODO/FIXME before shipping generated code."
