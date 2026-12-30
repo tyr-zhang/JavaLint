@@ -21,7 +21,7 @@ pub struct ConfigFile {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct CompileConfig {
-    /// Run javac over all discovered sources before linting.
+    /// Run javac over all discovered sources before linting (default: false for fast agent loops).
     pub enabled: bool,
     /// Value passed to `javac --release` (e.g. "8", "17"). Default: JDK default.
     pub release: Option<String>,
@@ -35,7 +35,7 @@ pub struct CompileConfig {
 impl Default for CompileConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             release: None,
             encoding: "UTF-8".into(),
             classpath: Vec::new(),
@@ -53,6 +53,8 @@ pub struct LintConfig {
     pub rules_dir: String,
     pub enable: Vec<String>,
     pub disable: Vec<String>,
+    /// Whether `// javalint:ignore` is allowed to suppress `severity = "error"` rules.
+    pub allow_ignore_errors: bool,
 }
 
 impl Default for LintConfig {
@@ -62,6 +64,7 @@ impl Default for LintConfig {
             rules_dir: "rules".into(),
             enable: Vec::new(),
             disable: Vec::new(),
+            allow_ignore_errors: false,
         }
     }
 }
@@ -167,9 +170,6 @@ pub fn init(root: &Path) -> Result<Vec<PathBuf>> {
     let custom = rules.join("custom");
     fs::create_dir_all(&custom)?;
 
-    // Materialise the shipped best-practice pack only when creating a new
-    // config, so `--init` preserves the out-of-the-box rule set and makes it
-    // editable/disableable.
     let mut files = vec![
         (
             dir.join(CONFIG_FILE),
@@ -206,11 +206,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_enable_compile_and_recommended() {
+    fn defaults_use_instant_lint_and_recommended() {
         let config = ConfigFile::default();
-        assert!(config.compile.enabled);
+        assert!(!config.compile.enabled);
         assert_eq!(config.lint.preset, "recommended");
         assert_eq!(config.lint.rules_dir, "rules");
+        assert!(!config.lint.allow_ignore_errors);
     }
 
     #[test]

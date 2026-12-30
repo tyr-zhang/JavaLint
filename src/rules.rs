@@ -16,6 +16,8 @@ use crate::symbols::Symbols;
 pub mod ast;
 pub mod builtins;
 pub mod custom;
+pub mod java_rule;
+pub mod pattern;
 pub mod script;
 pub mod templates;
 
@@ -259,8 +261,20 @@ impl CheckCtx<'_> {
         hint: Option<String>,
         out: &mut Vec<Diagnostic>,
     ) {
+        self.report_with_fix(rule_id, node, message, None, hint, out);
+    }
+
+    pub fn report_with_fix(
+        &self,
+        rule_id: &str,
+        node: Node<'_>,
+        message: impl Into<String>,
+        fix: Option<String>,
+        hint: Option<String>,
+        out: &mut Vec<Diagnostic>,
+    ) {
         let (line, column) = self.source.line_col(node.start_byte());
-        self.report_at(rule_id, line, column, message, hint, out);
+        self.report_at_with_fix(rule_id, line, column, message, fix, hint, out);
     }
 
     pub fn report_at(
@@ -272,6 +286,20 @@ impl CheckCtx<'_> {
         hint: Option<String>,
         out: &mut Vec<Diagnostic>,
     ) {
+        self.report_at_with_fix(rule_id, line, column, message, None, hint, out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn report_at_with_fix(
+        &self,
+        rule_id: &str,
+        line: usize,
+        column: usize,
+        message: impl Into<String>,
+        fix: Option<String>,
+        hint: Option<String>,
+        out: &mut Vec<Diagnostic>,
+    ) {
         let mut diagnostic = Diagnostic::new(
             Phase::Lint,
             Some(self.source.path.clone()),
@@ -280,7 +308,8 @@ impl CheckCtx<'_> {
             self.settings.severity,
             rule_id,
             message,
-        );
+        )
+        .with_fix(fix);
         diagnostic.hint = hint;
         out.push(diagnostic);
     }
@@ -288,6 +317,7 @@ impl CheckCtx<'_> {
 
 pub fn check_file(
     active: &[ActiveRule],
+    rel_path: &Path,
     source: &SourceFile,
     parsed: &ParsedFile,
     symbols: &Symbols,
@@ -306,7 +336,7 @@ pub fn check_file(
                 builtins::apply(meta.id, &ctx, out);
             }
             ActiveRule::Custom { rule, settings } => {
-                custom::check(rule, source, parsed, symbols, settings, out);
+                custom::check(rule, rel_path, source, parsed, symbols, settings, out);
             }
         }
     }

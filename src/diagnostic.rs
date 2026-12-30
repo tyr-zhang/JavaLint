@@ -46,6 +46,8 @@ pub struct Diagnostic {
     pub rule: String,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
 }
 
@@ -77,11 +79,17 @@ impl Diagnostic {
             severity,
             rule: rule.into(),
             message: message.into(),
+            fix: None,
             hint: None,
         }
     }
 
-    /// Stable order for text and JSON output.
+    pub fn with_fix(mut self, fix: Option<String>) -> Self {
+        self.fix = fix.filter(|text| !text.trim().is_empty());
+        self
+    }
+
+    /// Stable order for text, compact, and JSON output.
     pub fn sort_key(&self) -> (u8, String, usize, usize, String) {
         (
             match self.phase {
@@ -172,6 +180,9 @@ pub fn render_text(
             diagnostic.rule,
             diagnostic.message
         ));
+        if let Some(fix) = &diagnostic.fix {
+            out.push_str(&format!("    fix: {fix}\n"));
+        }
         if let Some(hint) = &diagnostic.hint {
             for line in hint.lines() {
                 out.push_str(&format!("    {line}\n"));
@@ -192,6 +203,33 @@ pub fn render_text(
     out.push('\n');
     out.push_str(&summary);
     out.push('\n');
+    out
+}
+
+/// Token-efficient one-line-per-finding format designed for AI coding agents.
+pub fn render_compact(diagnostics: &[Diagnostic], cwd: &Path) -> String {
+    let mut out = String::new();
+    for diagnostic in diagnostics {
+        let location = match &diagnostic.file {
+            Some(file) => format!(
+                "{}:{}:{}",
+                display_path(file, cwd),
+                diagnostic.line,
+                diagnostic.column
+            ),
+            None => "<project>".to_string(),
+        };
+        out.push_str(&format!(
+            "{location} {} [{}] {}",
+            diagnostic.severity.as_str(),
+            diagnostic.rule,
+            diagnostic.message
+        ));
+        if let Some(fix) = &diagnostic.fix {
+            out.push_str(&format!(" | fix: {fix}"));
+        }
+        out.push('\n');
+    }
     out
 }
 
@@ -240,5 +278,24 @@ mod tests {
         )];
         assert_eq!(exit_code(&diagnostics, false), 0);
         assert_eq!(exit_code(&diagnostics, true), 1);
+    }
+
+    #[test]
+    fn compact_format_is_single_line_with_fix() {
+        let diag = Diagnostic::new(
+            Phase::Lint,
+            Some(PathBuf::from("src/A.java")),
+            10,
+            5,
+            Severity::Error,
+            "no-str-eq",
+            "Use equals().",
+        )
+        .with_fix(Some("Objects.equals(a, b)".into()));
+        let rendered = render_compact(&[diag], Path::new("."));
+        assert_eq!(
+            rendered,
+            "src/A.java:10:5 error [no-str-eq] Use equals(). | fix: Objects.equals(a, b)\n"
+        );
     }
 }

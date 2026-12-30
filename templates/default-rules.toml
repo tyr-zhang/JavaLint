@@ -1,18 +1,30 @@
-# Default best-practice rules for Java code (especially generated code).
+# Default best-practice rules for Java code (especially AI-generated code).
 #
 # Loaded automatically only when a project has no `.javalint/config.toml`.
 # `javalint --init` materialises this file as
-# `.javalint/rules/best-practices.toml`, where every rule can be disabled or
-# retuned by id (`severity = "off"` or `lint.disable`).
+# `.javalint/rules/custom/best-practices.toml`, where every rule can be
+# disabled or retuned by id (`severity = "off"` or `lint.disable`).
 
 # String identity comparison is almost always a bug.
 [[rule]]
 id = "default-string-equality"
-kind = "typed-equality"
-types = ["String"]
-operators = ["==", "!="]
+kind = "pattern"
+patterns = ["$A == $B", "$A != $B"]
+where = { A_type = ["String"], B_not_text = "null" }
 severity = "error"
 message = "Compare strings with equals(), not ==/!=."
+fix = "Use Objects.equals($A, $B) or $A.equals($B)."
+
+# @Transactional on a private method is silently ignored by Spring AOP proxies.
+[[rule]]
+id = "default-private-transactional"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+modifiers = ["private"]
+severity = "error"
+message = "@Transactional on a private method is ignored by Spring AOP."
+fix = "Change method visibility to public or move transactional logic to a Spring bean."
 
 # Deprecated boxed/String constructors create needless objects and confuse
 # identity/value semantics.
@@ -22,40 +34,48 @@ kind = "forbidden-constructor"
 names = ["String", "Integer", "Long", "Short", "Byte", "Boolean", "Character", "Float", "Double"]
 severity = "warning"
 message = "Use literals or valueOf() instead of boxed/String constructors."
+fix = "Replace `new Type(x)` with a literal or `Type.valueOf(x)`."
 
 # java.util.Random is predictable; security-sensitive code needs SecureRandom.
 [[rule]]
 id = "default-weak-random"
 kind = "forbidden-constructor"
 names = ["Random"]
+exclude = ["**/test/**", "**/*Test.java"]
 severity = "warning"
 message = "Use SecureRandom for security-sensitive randomness."
+fix = "Replace `new Random()` with `new SecureRandom()`."
 
 # Losing the exception type loses the reason the call failed.
 [[rule]]
 id = "default-generic-exception"
 kind = "forbidden-constructor"
 names = ["Exception", "RuntimeException"]
+exclude = ["**/test/**", "**/*Test.java"]
 severity = "warning"
 message = "Throw a specific exception type instead of Exception/RuntimeException."
+fix = "Use a domain-specific or standard JDK exception (e.g. IllegalArgumentException, IllegalStateException)."
 
-# Blocking sleeps are a common generated-code shortcut that makes tests and
-# services fragile.
+# Blocking sleeps are a common generated-code shortcut that makes services fragile.
 [[rule]]
 id = "default-thread-sleep"
-kind = "forbidden-call"
-names = ["sleep"]
-receivers = ["Thread"]
+kind = "java"
+target = "call"
+name = "sleep"
+receiver = "Thread"
+exclude = ["**/test/**", "**/*Test.java"]
 severity = "warning"
 message = "Avoid Thread.sleep in production code."
+fix = "Use ScheduledExecutorService or an async mechanism instead of blocking the thread."
 
 # SQL assembled with concatenation is the classic injection sink.
 [[rule]]
 id = "default-sql-concat"
 kind = "regex"
-pattern = '(?i)(select|insert\s+into|update|delete\s+from)[^\n]*"\s*\+'
+pattern = '(?i)"[^"]*(select\s+.+\s+from|insert\s+into|update\s+\w+\s+set|delete\s+from)[^"]*"\s*\+'
 severity = "warning"
 message = "Use PreparedStatement placeholders instead of SQL string concatenation."
+fix = "Replace string concatenation with PreparedStatement `?` bind parameters."
 
 # Generated code often retains planning comments; remove them before shipping.
 [[rule]]
@@ -64,3 +84,4 @@ kind = "regex"
 pattern = '(TODO|FIXME)'
 severity = "warning"
 message = "Resolve TODO/FIXME before shipping generated code."
+fix = "Complete the pending work or track it in an issue before merging."

@@ -1,12 +1,16 @@
-//! `kind = "ast"` rules: tree-sitter queries with optional semantic predicates.
+//! `kind = "ast"` rules: tree-sitter queries with semantic predicates.
 //!
-//! Captures are exposed to `where` as `<capture>_type`, `<capture>_not_type`,
-//! and `<capture>_text`. A capture named `hit` (or the first capture) is the
-//! report location by default.
+//! Captures are exposed to `where` as:
+//! - `<capture>_type` / `<capture>_not_type` (lexically scoped declared/inferred type)
+//! - `<capture>_text` / `<capture>_not_text`
+//! - `<capture>_matches` / `<capture>_not_matches` (regex)
+//!
+//! A capture named `hit` (or the first capture) is the report location by default.
 
 use std::collections::HashMap;
 
 use anyhow::{anyhow, bail, Context, Result};
+use regex::Regex;
 use tree_sitter::{Node, Query, QueryCursor};
 
 use crate::diagnostic::Diagnostic;
@@ -19,6 +23,9 @@ enum Predicate {
     Types(Vec<String>),
     NotTypes(Vec<String>),
     Text(String),
+    NotText(String),
+    Matches(Regex),
+    NotMatches(Regex),
 }
 
 #[derive(Debug)]
@@ -59,6 +66,7 @@ impl AstRule {
         &self,
         rule_id: &str,
         message: &str,
+        fix: Option<&str>,
         ctx: &CheckCtx<'_>,
         symbols: &Symbols,
         out: &mut Vec<Diagnostic>,
@@ -83,7 +91,7 @@ impl AstRule {
                 .copied()
                 .or_else(|| found.captures.first().map(|capture| capture.node));
             if let Some(node) = node {
-                ctx.report(rule_id, node, message, None, out);
+                ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
             }
         }
     }
@@ -99,6 +107,16 @@ fn parse_predicates(
             (name, Predicate::NotTypes(strings(&value, &key)?))
         } else if let Some(name) = key.strip_suffix("_type") {
             (name, Predicate::Types(strings(&value, &key)?))
+        } else if let Some(name) = key.strip_suffix("_not_text") {
+            (
+                name,
+                Predicate::NotText(
+                    value
+                        .as_str()
+                        .with_context(|| format!("where.{key} must be a string"))?
+                        .to_string(),
+                ),
+            )
         } else if let Some(name) = key.strip_suffix("_text") {
             (
                 name,
@@ -109,8 +127,30 @@ fn parse_predicates(
                         .to_string(),
                 ),
             )
+        } else if let Some(name) = key.strip_suffix("_not_matches") {
+            let pat = value
+                .as_str()
+                .with_context(|| format!("where.{key} must be a regex string"))?;
+            (
+                name,
+                Predicate::NotMatches(
+                    Regex::new(pat).with_context(|| format!("invalid regex in where.{key}"))?,
+                ),
+            )
+        } else if let Some(name) = key.strip_suffix("_matches") {
+            let pat = value
+                .as_str()
+                .with_context(|| format!("where.{key} must be a regex string"))?;
+            (
+                name,
+                Predicate::Matches(
+                    Regex::new(pat).with_context(|| format!("invalid regex in where.{key}"))?,
+                ),
+            )
         } else {
-            bail!("unknown predicate {key:?} (use <capture>_type, _not_type, or _text)");
+            bail!(
+                "unknown predicate {key:?} (use <capture>_type, _not_type, _text, _not_text, _matches, or _not_matches)"
+            );
         };
         if !captures.iter().any(|name| name == capture) {
             bail!("where.{key} refers to unknown capture @{capture}");
@@ -144,27 +184,18 @@ fn evaluate(
     ctx: &CheckCtx<'_>,
     symbols: &Symbols,
 ) -> bool {
-    let Some(node) = captures.get(capture) else {
+    let Some(&node) = captures.get(capture) else {
         return false;
     };
+    let raw = &ctx.source.text[node.byte_range()];
     match predicate {
-        Predicate::Types(types) => {
-            let name = &ctx.source.text[node.byte_range()];
-            symbols.has_type(name, types) || expression_has_type(name, types)
-        }
-        Predicate::NotTypes(types) => {
-            let name = &ctx.source.text[node.byte_range()];
-            !symbols.has_type(name, types) && !expression_has_type(name, types)
-        }
-        Predicate::Text(expected) => &ctx.source.text[node.byte_range()] == expected,
+        Predicate::Types(types) => symbols.expr_has_type(node, &ctx.source.text, types),
+        Predicate::NotTypes(types) => !symbols.expr_has_type(node, &ctx.source.text, types),
+        Predicate::Text(expected) => raw == expected,
+        Predicate::NotText(forbidden) => raw != forbidden,
+        Predicate::Matches(re) => re.is_match(raw),
+        Predicate::NotMatches(re) => !re.is_match(raw),
     }
-}
-
-/// Recognise `Integer.valueOf(...)` / `new Integer(...)` without type resolution.
-fn expression_has_type(text: &str, types: &[String]) -> bool {
-    types
-        .iter()
-        .any(|ty| text.contains(&format!("{ty}.valueOf(")) || text.contains(&format!("new {ty}(")))
 }
 
 #[cfg(test)]

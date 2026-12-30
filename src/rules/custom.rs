@@ -1,14 +1,19 @@
 //! Project rules in `.javalint/rules/custom/*.toml`.
 //!
-//! `kind` selects the analysis tier: `regex` (line pattern), `ast`
-//! (tree-sitter query + predicates), `script` (sandboxed Lua), or one of the
-//! parameterised built-in templates.
+//! `kind` selects the analysis tier:
+//! - `pattern`: Semgrep-style Java code pattern matching (`$A == $B`, `Thread.sleep($...)`)
+//! - `java`: High-level Java declarative rules (`target = "method" | "call" | "field" | ...`)
+//! - `regex`: Line regex (default for backwards compatibility)
+//! - `ast`: Raw tree-sitter query + predicates
+//! - `script`: Sandboxed Lua 5.4 escape hatch
+//! - or one of the parameterised built-in templates.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -18,6 +23,8 @@ use crate::source::{ParsedFile, SourceFile};
 use crate::symbols::Symbols;
 
 use super::ast::AstRule;
+use super::java_rule::JavaRule;
+use super::pattern::PatternRule;
 use super::script::{self, ScriptRule};
 use super::templates::{self, TEMPLATE_KINDS};
 use super::CheckCtx;
@@ -25,6 +32,8 @@ use super::CheckCtx;
 pub enum RuleImpl {
     Regex(Regex),
     Ast(AstRule),
+    Java(Box<JavaRule>),
+    Pattern(PatternRule),
     Script(ScriptRule),
     Template,
 }
@@ -33,9 +42,26 @@ pub struct CustomRule {
     pub id: String,
     pub severity: Severity,
     pub message: String,
+    pub fix: Option<String>,
+    pub paths: Option<GlobSet>,
+    pub exclude: Option<GlobSet>,
     pub kind: String,
     pub imp: RuleImpl,
     pub params: toml::Value,
+}
+
+impl CustomRule {
+    pub fn matches_path(&self, rel_path: &Path) -> bool {
+        if let Some(exclude) = &self.exclude {
+            if exclude.is_match(rel_path) {
+                return false;
+            }
+        }
+        if let Some(paths) = &self.paths {
+            return paths.is_match(rel_path);
+        }
+        true
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,6 +78,11 @@ struct CustomEntry {
     #[serde(default = "default_kind")]
     kind: String,
     message: String,
+    fix: Option<String>,
+    #[serde(default)]
+    paths: Vec<String>,
+    #[serde(default)]
+    exclude: Vec<String>,
     query: Option<String>,
     #[serde(rename = "where", default)]
     predicates: HashMap<String, toml::Value>,
@@ -126,17 +157,35 @@ fn parse_rules(text: &str, path: &Path, dir: &Path, rules: &mut Vec<CustomRule>)
     Ok(())
 }
 
+fn build_globset(globs: &[String], label: &str, rule_id: &str) -> Result<Option<GlobSet>> {
+    if globs.is_empty() {
+        return Ok(None);
+    }
+    let mut builder = GlobSetBuilder::new();
+    for raw in globs {
+        let glob = Glob::new(raw)
+            .with_context(|| format!("rule {rule_id}: invalid glob {raw:?} in `{label}`"))?;
+        builder.add(glob);
+    }
+    Ok(Some(builder.build()?))
+}
+
 fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule> {
     let context = || format!("in {}", path.display());
     if entry.id.is_empty() {
         bail!("{}: rule id must not be empty", context());
     }
     let severity = Severity::parse(&entry.severity).with_context(context)?;
+    let paths = build_globset(&entry.paths, "paths", &entry.id).with_context(context)?;
+    let exclude = build_globset(&entry.exclude, "exclude", &entry.id).with_context(context)?;
     let kind = entry.kind.as_str();
     let mut rule = CustomRule {
         id: entry.id.clone(),
         severity,
         message: entry.message.clone(),
+        fix: entry.fix.clone(),
+        paths,
+        exclude,
         kind: entry.kind.clone(),
         imp: RuleImpl::Template,
         params: toml::Value::Table(toml::map::Map::new()),
@@ -161,6 +210,40 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
                 Regex::new(pattern)
                     .with_context(|| format!("{}: invalid pattern for {}", context(), entry.id))?,
             );
+        }
+        "pattern" => {
+            reject_fields(&entry, &["where"], Some(&["pattern", "patterns"]))?;
+            let mut raw_patterns = Vec::new();
+            if let Some(single) = entry.params.get("pattern") {
+                let s = single
+                    .as_str()
+                    .with_context(|| format!("{}: rule {}: `pattern` must be a string", context(), entry.id))?;
+                raw_patterns.push(s.to_string());
+            }
+            if let Some(multi) = entry.params.get("patterns") {
+                let arr = multi
+                    .as_array()
+                    .with_context(|| format!("{}: rule {}: `patterns` must be an array of strings", context(), entry.id))?;
+                for item in arr {
+                    let s = item
+                        .as_str()
+                        .with_context(|| format!("{}: rule {}: `patterns` entries must be strings", context(), entry.id))?;
+                    raw_patterns.push(s.to_string());
+                }
+            }
+            rule.imp = RuleImpl::Pattern(
+                PatternRule::new(raw_patterns, entry.predicates).with_context(context)?,
+            );
+        }
+        "java" => {
+            reject_fields(&entry, &[], None)?;
+            let mut map = toml::map::Map::new();
+            for (key, value) in entry.params {
+                map.insert(key, value);
+            }
+            let params_val = toml::Value::Table(map);
+            let java_rule = JavaRule::from_params(&params_val).with_context(context)?;
+            rule.imp = RuleImpl::Java(Box::new(java_rule));
         }
         "ast" => {
             reject_fields(&entry, &["query", "capture", "where"], Some(&[]))?;
@@ -201,7 +284,7 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
             templates::validate(kind, &rule.params).with_context(context)?;
         }
         other => bail!(
-            "{}: unknown rule kind {other:?} (expected regex, ast, script, or a template kind)",
+            "{}: unknown rule kind {other:?} (expected pattern, java, regex, ast, script, or a template kind)",
             context()
         ),
     }
@@ -245,41 +328,52 @@ fn reject_fields(
 
 pub fn check(
     rule: &CustomRule,
+    rel_path: &Path,
     source: &SourceFile,
     parsed: &ParsedFile,
     symbols: &Symbols,
     settings: &RuleSettings,
     out: &mut Vec<Diagnostic>,
 ) {
+    if !rule.matches_path(rel_path) {
+        return;
+    }
     let ctx = CheckCtx {
         source,
         root: parsed.tree.root_node(),
         settings,
         symbols,
     };
+    let fix = rule.fix.as_deref();
     match &rule.imp {
         RuleImpl::Regex(regex) => {
             for (index, line) in source.text.lines().enumerate() {
                 if regex.is_match(line) {
-                    out.push(Diagnostic::new(
-                        Phase::Lint,
-                        Some(source.path.clone()),
-                        index + 1,
-                        1,
-                        settings.severity,
-                        rule.id.clone(),
-                        rule.message.clone(),
-                    ));
+                    out.push(
+                        Diagnostic::new(
+                            Phase::Lint,
+                            Some(source.path.clone()),
+                            index + 1,
+                            1,
+                            settings.severity,
+                            rule.id.clone(),
+                            rule.message.clone(),
+                        )
+                        .with_fix(rule.fix.clone()),
+                    );
                 }
             }
         }
-        RuleImpl::Ast(ast) => ast.check(&rule.id, &rule.message, &ctx, symbols, out),
-        RuleImpl::Script(script) => script::apply(&rule.id, &rule.message, script, &ctx, out),
+        RuleImpl::Pattern(pat) => pat.check(&rule.id, &rule.message, fix, &ctx, symbols, out),
+        RuleImpl::Java(java) => java.check(&rule.id, &rule.message, fix, &ctx, symbols, out),
+        RuleImpl::Ast(ast) => ast.check(&rule.id, &rule.message, fix, &ctx, symbols, out),
+        RuleImpl::Script(script) => script::apply(&rule.id, &rule.message, fix, script, &ctx, out),
         RuleImpl::Template => templates::apply(
             &rule.kind,
             &rule.params,
             &rule.id,
             &rule.message,
+            fix,
             &ctx,
             symbols,
             out,
@@ -311,6 +405,9 @@ mod tests {
             id: "no-todo".into(),
             severity: Severity::Warning,
             message: "remove TODO".into(),
+            fix: None,
+            paths: None,
+            exclude: None,
             kind: "regex".into(),
             imp: RuleImpl::Regex(Regex::new("TODO").unwrap()),
             params: toml::Value::Table(toml::map::Map::new()),
@@ -324,6 +421,7 @@ mod tests {
         let mut out = Vec::new();
         check(
             &rule,
+            Path::new("A.java"),
             &source,
             &parsed,
             &symbols,

@@ -1,0 +1,8 @@
+[compile]
+enabled = false
+
+[lint]
+preset = "minimal"
+rules_dir = "rules"
+disable = ["transactional-annotation"]
+allow_ignore_errors = false

@@ -69,16 +69,25 @@ pub struct ParsedFile {
     pub has_error: bool,
 }
 
-pub fn parse(source: &SourceFile) -> ParsedFile {
+pub fn new_parser() -> Parser {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_java::LANGUAGE.into())
         .expect("failed to load tree-sitter-java");
+    parser
+}
+
+pub fn parse_with(parser: &mut Parser, source: &SourceFile) -> ParsedFile {
     let tree = parser
         .parse(&source.text, None)
         .expect("tree-sitter returned no tree");
     let has_error = tree.root_node().has_error();
     ParsedFile { tree, has_error }
+}
+
+pub fn parse(source: &SourceFile) -> ParsedFile {
+    let mut parser = new_parser();
+    parse_with(&mut parser, source)
 }
 
 pub fn walk<'tree>(node: Node<'tree>, visit: &mut impl FnMut(Node<'tree>)) {
@@ -103,6 +112,11 @@ pub fn node_text<'text>(node: Node<'_>, text: &'text str) -> &'text str {
 /// `argument_list`. Never match a whole call by substring — nested and
 /// chained calls would be double-reported.
 pub fn invoked_name<'text>(node: Node<'_>, text: &'text str) -> Option<&'text str> {
+    if let Some(name) = node.child_by_field_name("name") {
+        if name.kind() == "identifier" {
+            return Some(node_text(name, text));
+        }
+    }
     let mut cursor = node.walk();
     let children: Vec<_> = node.children(&mut cursor).collect();
     for pair in children.windows(2) {
@@ -111,6 +125,47 @@ pub fn invoked_name<'text>(node: Node<'_>, text: &'text str) -> Option<&'text st
         }
     }
     None
+}
+
+/// Extract simple annotation names attached to a declaration node (via its `modifiers` child).
+pub fn node_annotations<'text>(node: Node<'_>, text: &'text str) -> Vec<&'text str> {
+    let Some(modifiers) = child_of_kind(node, "modifiers") else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let mut cursor = modifiers.walk();
+    for child in modifiers.children(&mut cursor) {
+        if matches!(child.kind(), "marker_annotation" | "annotation") {
+            let raw = node_text(child, text);
+            let name = raw
+                .trim_start_matches('@')
+                .split(['(', ' ', '\t', '\n'])
+                .next()
+                .unwrap_or("");
+            if !name.is_empty() {
+                names.push(simple_name(name));
+            }
+        }
+    }
+    names
+}
+
+/// Extract modifier keywords (`public`, `private`, `static`, `final`, etc.) on a declaration node.
+pub fn node_modifiers<'text>(node: Node<'_>, text: &'text str) -> Vec<&'text str> {
+    let Some(modifiers) = child_of_kind(node, "modifiers") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut cursor = modifiers.walk();
+    for child in modifiers.children(&mut cursor) {
+        if !matches!(child.kind(), "marker_annotation" | "annotation") {
+            let kw = node_text(child, text).trim();
+            if !kw.is_empty() {
+                out.push(kw);
+            }
+        }
+    }
+    out
 }
 
 pub fn first_error_node<'tree>(tree: &'tree Tree) -> Option<Node<'tree>> {
@@ -125,6 +180,59 @@ pub fn first_error_node<'tree>(tree: &'tree Tree) -> Option<Node<'tree>> {
 
 pub fn simple_name(text: &str) -> &str {
     text.rsplit('.').next().unwrap_or(text)
+}
+
+/// Pretty-print a tree-sitter AST for `javalint ast <file>` debugging.
+pub fn format_ast(root: Node<'_>, source: &SourceFile) -> String {
+    let mut out = String::new();
+    format_ast_node(root, source, None, 0, &mut out);
+    out
+}
+
+fn format_ast_node(
+    node: Node<'_>,
+    source: &SourceFile,
+    field: Option<&str>,
+    depth: usize,
+    out: &mut String,
+) {
+    if !node.is_named() {
+        return;
+    }
+    let indent = "  ".repeat(depth);
+    let (line, col) = source.line_col(node.start_byte());
+    let prefix = match field {
+        Some(name) => format!("{name}: "),
+        None => String::new(),
+    };
+    let mut snippet = node_text(node, &source.text)
+        .replace('\n', "\\n")
+        .trim()
+        .to_string();
+    if snippet.chars().count() > 48 {
+        snippet = snippet.chars().take(48).collect::<String>() + "...";
+    }
+    if node.named_child_count() == 0 {
+        out.push_str(&format!(
+            "{indent}{prefix}{} [{}:{}] {:?}\n",
+            node.kind(),
+            line,
+            col,
+            snippet
+        ));
+    } else {
+        out.push_str(&format!(
+            "{indent}{prefix}{} [{}:{}]\n",
+            node.kind(),
+            line,
+            col
+        ));
+    }
+    let mut cursor = node.walk();
+    for (index, child) in node.children(&mut cursor).enumerate() {
+        let child_field = node.field_name_for_child(index as u32);
+        format_ast_node(child, source, child_field, depth + 1, out);
+    }
 }
 
 #[cfg(test)]

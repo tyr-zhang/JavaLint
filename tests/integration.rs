@@ -78,7 +78,7 @@ fn compile_phase_reports_syntax_errors() {
         "src/Broken.java",
         "class Broken { void f() { int x = 1 } }\n",
     );
-    let output = project.run(&[]);
+    let output = project.run(&["--compile"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout.contains("== compile =="), "{stdout}");
@@ -217,7 +217,7 @@ fn missing_dependencies_can_be_downgraded() {
     project.write("src/Demo.java", "class Demo { Missing value; }\n");
     project.write(
         ".javalint/config.toml",
-        "[compile]\nignore_missing_dependencies = true\n",
+        "[compile]\nenabled = true\nignore_missing_dependencies = true\n",
     );
     let output = project.run(&[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -473,4 +473,231 @@ fn builtin_ai_safety_rules_cover_switch_and_static_state() {
         assert!(stdout.contains(rule), "missing {rule}: {stdout}");
     }
     assert!(!stdout.contains("default-"), "{stdout}");
+}
+
+#[test]
+fn pattern_rule_with_compact_output_and_interpolated_fix() {
+    let project = Project::new();
+    project.write(
+        "src/Order.java",
+        concat!(
+            "class Order {\n",
+            "  void check(String status) {\n",
+            "    if (status == \"PAID\") { return; }\n",
+            "    if (status == null) { return; }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    project.write(".javalint/config.toml", "[lint]\npreset = \"minimal\"\n");
+    project.write(
+        ".javalint/rules/custom/patterns.toml",
+        r#"
+[[rule]]
+id = "no-str-eq"
+kind = "pattern"
+patterns = ["$A == $B", "$A != $B"]
+where = { A_type = ["String"], B_not_text = "null" }
+severity = "error"
+message = "Compare $A with equals()."
+fix = "Use Objects.equals($A, $B)."
+"#,
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    assert!(
+        stdout.contains("error [no-str-eq] Compare status with equals(). | fix: Use Objects.equals(status, \"PAID\")."),
+        "{stdout}"
+    );
+    assert_eq!(stdout.matches("no-str-eq").count(), 1, "{stdout}");
+}
+
+#[test]
+fn java_declarative_rule_supports_annotations_modifiers_and_exclude() {
+    let project = Project::new();
+    project.write(
+        "src/main/java/OrderService.java",
+        concat!(
+            "import java.util.Date;\n",
+            "class OrderService {\n",
+            "  @Transactional\n",
+            "  private void badTx() {}\n",
+            "}\n",
+        ),
+    );
+    project.write(
+        "src/test/java/OrderServiceTest.java",
+        concat!(
+            "import java.util.Date;\n",
+            "class OrderServiceTest {\n",
+            "  @Transactional\n",
+            "  private void testHelper() {}\n",
+            "}\n",
+        ),
+    );
+    project.write(
+        ".javalint/config.toml",
+        "[lint]\npreset = \"minimal\"\ndisable = [\"transactional-annotation\"]\n",
+    );
+    project.write(
+        ".javalint/rules/custom/java-rules.toml",
+        r#"
+[[rule]]
+id = "no-private-tx"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+modifiers = ["private"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "@Transactional on private method."
+fix = "Make method public."
+
+[[rule]]
+id = "no-legacy-date"
+kind = "java"
+target = "import"
+import_pattern = '^java\.util\.Date$'
+exclude = ["**/test/**"]
+severity = "warning"
+message = "Use java.time instead of java.util.Date."
+"#,
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    assert!(stdout.contains("OrderService.java"), "{stdout}");
+    assert!(!stdout.contains("OrderServiceTest.java"), "{stdout}");
+    assert!(stdout.contains("no-private-tx"), "{stdout}");
+    assert!(stdout.contains("no-legacy-date"), "{stdout}");
+}
+
+#[test]
+fn inline_suppression_respects_allow_ignore_errors() {
+    let project = Project::new();
+    project.write(
+        "src/Demo.java",
+        concat!(
+            "class Demo {\n",
+            "  void f(Integer a) {\n",
+            "    // javalint:ignore system-out-print -- intentional CLI output\n",
+            "    System.out.println(a);\n",
+            "    if (a == 1) {} // javalint:ignore boxed-number-equality\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    project.write(
+        ".javalint/config.toml",
+        "[lint]\npreset = \"minimal\"\nallow_ignore_errors = false\n",
+    );
+    let stdout = project.stdout(&[]);
+    assert!(!stdout.contains("system-out-print"), "{stdout}");
+    // Error-level rule cannot be bypassed by inline ignore when allow_ignore_errors = false.
+    assert!(stdout.contains("boxed-number-equality"), "{stdout}");
+
+    project.write(
+        ".javalint/config.toml",
+        "[lint]\npreset = \"minimal\"\nallow_ignore_errors = true\n",
+    );
+    let stdout2 = project.stdout(&[]);
+    assert!(!stdout2.contains("boxed-number-equality"), "{stdout2}");
+}
+
+#[test]
+fn rule_self_test_command_verifies_expect_annotations() {
+    let project = Project::new();
+    project.write(".javalint/config.toml", "[lint]\npreset = \"minimal\"\n");
+    project.write(
+        ".javalint/rules/custom/no-sleep.toml",
+        r#"
+[[rule]]
+id = "no-sleep"
+kind = "pattern"
+pattern = "Thread.sleep($...)"
+severity = "error"
+message = "No Thread.sleep."
+"#,
+    );
+    project.write(
+        ".javalint/rules/custom/no-sleep.test.java",
+        concat!(
+            "// rule: no-sleep\n",
+            "class SleepTest {\n",
+            "  void f() throws Exception {\n",
+            "    Thread.sleep(10); // expect: no-sleep\n",
+            "    System.out.println(\"ok\");\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let output = project.run(&["test"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("PASS"), "{stdout}");
+
+    // Now break the expectation to confirm `javalint test` fails with exit code 1.
+    project.write(
+        ".javalint/rules/custom/no-sleep.test.java",
+        concat!(
+            "// rule: no-sleep\n",
+            "class SleepTest {\n",
+            "  void f() throws Exception {\n",
+            "    Thread.sleep(10);\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let fail = project.run(&["test"]);
+    assert_eq!(fail.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&fail.stdout).contains("FAIL"));
+}
+
+#[test]
+fn ast_subcommand_prints_readable_tree() {
+    let project = Project::new();
+    project.write("src/A.java", "class A { void f() {} }\n");
+    let output = project.run(&["ast", "src/A.java"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("class_declaration"), "{stdout}");
+    assert!(stdout.contains("method_declaration"), "{stdout}");
+}
+
+#[test]
+fn regressions_scope_isolation_and_switch_control_flow() {
+    let project = Project::new();
+    project.write(
+        "src/Regressions.java",
+        concat!(
+            "import static java.lang.Thread.sleep;\n",
+            "class Regressions {\n",
+            "  void methodA() { Integer x = 1; if (x == 1) {} }\n",
+            "  void methodB() { int x = 1; if (x == 1) {} }\n",
+            "  void switches(int a, int b) {\n",
+            "    switch (a) {\n",
+            "      case 1:\n",
+            "        switch (b) { default: break; }\n",
+            "        if (a > 0) { return; } else { break; }\n",
+            "      case 2: { break; }\n",
+            "    }\n",
+            "  }\n",
+            "  void staticSleep() throws Exception { sleep(1); }\n",
+            "}\n",
+        ),
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    // Only methodA's Integer x == 1 fires; methodB's int x == 1 must NOT fire.
+    assert_eq!(
+        stdout.matches("boxed-number-equality").count(),
+        1,
+        "{stdout}"
+    );
+    // Outer switch has no default even though inner switch has one.
+    assert_eq!(
+        stdout.matches("switch-without-default").count(),
+        1,
+        "{stdout}"
+    );
+    // Both case 1 (if/else return/break) and case 2 ({ break; }) terminate cleanly.
+    assert!(!stdout.contains("switch-fallthrough"), "{stdout}");
+    // Static import `sleep(1)` is caught by `default-thread-sleep`.
+    assert!(stdout.contains("default-thread-sleep"), "{stdout}");
 }

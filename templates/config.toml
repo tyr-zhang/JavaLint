@@ -1,18 +1,20 @@
-# javalint v2 — project-local configuration
+# javalint — project-local configuration
 
-# Phase 1: real compilation. javac compiles every discovered .java file into
-# a temporary directory; the repository is never modified.
+# Optional compile phase: disabled by default for instant (<50ms) AI agent
+# feedback loops. Pass `--compile` on the CLI or set `enabled = true` here to
+# run javac in a temporary directory.
 [compile]
-enabled = true
+enabled = false
 # release = "17"            # default: the installed JDK's release
 encoding = "UTF-8"
 classpath = []              # entries relative to this config's parent dir
 ignore_missing_dependencies = false
 
-# Phase 2: lint rules. Strategies are built into the binary; the rules/
-# directory holds per-rule settings and team-defined rules.
+# Lint rules: strategies are built into the binary; `.javalint/rules/` holds
+# per-rule settings and project-local custom rules.
 [lint]
 preset = "recommended"      # minimal | recommended | all
 rules_dir = "rules"
 enable = []                 # extra built-in/custom rule ids
 disable = []                # rule ids to turn off
+allow_ignore_errors = false # prevent `// javalint:ignore` from silencing error rules

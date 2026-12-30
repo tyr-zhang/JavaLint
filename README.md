@@ -1,95 +1,111 @@
 # javalint
 
-A **compile-first** Java linter. Every run has two phases:
+A fast, Java-focused linter built for **AI Coding Agents** and Java teams.
 
-1. **Compile** — all discovered `.java` files go to `javac` in one batch, into
-   a temporary directory. Real syntax and type errors are reported with the
-   compiler's source excerpt and caret.
-2. **Lint** — a tree-sitter-java parse drives built-in convention/correctness
-   rules and project-local rules in `.javalint/rules/`.
+- **Instant by default:** parses Java with `tree-sitter-java` in parallel (no JVM startup, no Maven/Gradle classpath required) and outputs token-efficient findings with remediation hints (`--format compact`).
+- **Simple Java-native custom rules:** add team conventions in `.javalint/rules/custom/*.toml` using **Semgrep-style Java patterns** (`$A == $B`, `Thread.sleep($...)`) or **declarative Java rules** (`target = "method"`, `has_annotation`, `modifiers`) — no tree-sitter syntax or scripting required.
+- **Built-in rule testing:** verify custom rules against positive/negative `.java` fixtures with `javalint test`.
+- **Optional `javac` compilation:** pass `--compile` (or set `compile.enabled = true`) when you also want real compiler diagnostics in one unified report.
 
 ```text
-src/OrderService.java:66:9 error [syntax-error] ';' expected
-      Order o = new Order()
-                         ^
-src/OrderService.java:120:9 warning [system-out-print] Use a logger instead of System.out/err.
-src/OrderService.java:131:13 error [boxed-number-equality] Boxed numbers compared with ==/!=.
-
-✖ 3 problems (2 errors, 1 warning) · checked 379 files with 7 rules
+src/OrderService.java:14:9 error [default-string-equality] Compare strings with equals(), not ==/!=. | fix: Use Objects.equals(status, "PAID").
+src/OrderService.java:19:5 error [default-private-transactional] @Transactional on a private method is ignored by Spring AOP. | fix: Change method visibility to public or move transactional logic to a Spring bean.
+src/OrderService.java:25:9 warning [system-out-print] Use a logger instead of System.out/err. | fix: Replace with SLF4J/Logger call (e.g. log.info(...)).
 ```
 
-Unlike a parser-only linter, javalint will not tell you "no problems" for code
-that cannot compile. Unlike a bare `javac` invocation, it gives you one
-unified, configurable report.
+## Installation
 
-**Out of the box:** even without a config file, javalint enables 10 built-in
-rules and a shipped best-practice pack targeting mistakes common in generated
-Java code — `String` identity comparison, boxed constructors, `Thread.sleep`,
-SQL concatenation, mutable static collections, missing switch defaults and
-fall-through. Running `javalint --init` materialises that pack into
-`.javalint/rules/custom/best-practices.toml` so you can tune or disable each
-rule. See [docs/rules.md](docs/rules.md).
+Install the prebuilt binary from [GitHub Releases](https://github.com/tyr-zhang/JavaLint/releases) (macOS arm64/x86_64, Linux x86_64):
 
-## Requirements
+```bash
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64)  TARGET="aarch64-apple-darwin" ;;
+  Darwin-x86_64) TARGET="x86_64-apple-darwin" ;;
+  Linux-x86_64)  TARGET="x86_64-unknown-linux-gnu" ;;
+  *) echo "Unsupported platform: $(uname -s)-$(uname -m)"; exit 1 ;;
+esac
 
-- A JDK on `PATH` for the compile phase (`javac`). Tested with JDK 21;
-  `--release` can target older Java versions.
-- No JVM is needed for the lint phase itself: set `compile.enabled = false`
-  (or pass `--no-compile`) to run without a JDK.
+TAG=$(curl -fsSL https://api.github.com/repos/tyr-zhang/JavaLint/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+ARCHIVE="javalint-${TAG}-${TARGET}.tar.gz"
+curl -fsSL "https://github.com/tyr-zhang/JavaLint/releases/download/${TAG}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+tar -xzf "/tmp/${ARCHIVE}" -C /tmp
+mkdir -p "$HOME/.local/bin"
+install -m 755 "/tmp/javalint-${TAG}-${TARGET}/javalint" "$HOME/.local/bin/javalint"
+```
+
+Or install from GitHub source via Cargo:
+
+```bash
+cargo install --git https://github.com/tyr-zhang/JavaLint.git
+```
 
 ## Quick start
 
 ```bash
-javalint --init                 # scaffold .javalint/ in the current directory
-javalint                        # compile + lint the current directory
-javalint src/main/java          # check specific targets
-javalint --no-compile --strict  # parser-based lint, warnings fail too
-javalint --format json          # machine-readable report
-javalint rules                  # list rules and the active strategy
+javalint --init                         # scaffold .javalint/ in the current directory
+javalint src/                           # instant AST lint (default, no JDK required)
+javalint --format compact src/          # one-line-per-finding output for AI agents
+javalint --format json src/             # machine-readable report (includes `fix`)
+javalint --compile src/                 # also run javac in a temporary directory
+javalint --strict src/                  # fail on warnings as well as errors
+javalint rules                          # list built-in and project-local rules
+javalint test                           # run rule unit tests (`// expect: <rule-id>`)
+javalint ast src/OrderService.java      # inspect the Java AST when authoring rules
 ```
 
-Exit codes: `0` clean, `1` errors found (or any warning with `--strict`),
-`2` tool/configuration error.
+Exit codes: `0` clean, `1` errors found (or any warning with `--strict`), `2` tool/configuration error.
 
-## Configuration
+## Try the demos
 
-javalint walks up from the first target to find the nearest
-`.javalint/config.toml`. One config applies to the whole run; there is no
-cascading.
+Three self-contained sample projects live under `demo/`:
+
+- `demo/01-quickstart/` — zero-config out-of-the-box checks on common AI-generated Java bugs:
+  ```bash
+  javalint --format compact demo/01-quickstart
+  ```
+- `demo/02-custom-rules/` — custom `pattern` & `java` rules, `exclude` globs for tests, `fix` interpolation, inline suppressions, and `javalint test` fixtures:
+  ```bash
+  javalint --format compact demo/02-custom-rules/src
+  javalint test demo/02-custom-rules/.javalint/rules/custom
+  ```
+- `demo/03-compile-check/` — two-phase `javac` compile + lint mode:
+  ```bash
+  javalint demo/03-compile-check
+  ```
+
+## Writing custom rules in 10 seconds
+
+Drop `.toml` files into `.javalint/rules/custom/`. Every rule supports optional `fix`, `paths`, and `exclude` globs.
+
+**1. Java code pattern matching (`kind = "pattern"`):**
 
 ```toml
-[compile]
-enabled = true
-# release = "17"
-encoding = "UTF-8"
-classpath = ["lib/deps.jar"]
-ignore_missing_dependencies = false
-
-[lint]
-preset = "recommended"          # minimal | recommended | all
-rules_dir = "rules"             # relative to .javalint/
-enable = []                     # extra rule ids
-disable = ["line-too-long"]     # rule ids to turn off
+[[rule]]
+id = "no-string-equality"
+kind = "pattern"
+patterns = ["$A == $B", "$A != $B"]
+where = { A_type = ["String"], B_not_text = "null" }
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "Compare String $A with equals(), not ==/!=."
+fix = "Use Objects.equals($A, $B)."
 ```
 
-The rules directory is split into built-in settings and team rules:
+**2. Declarative Java rules (`kind = "java"`):**
 
-```text
-.javalint/
-├── config.toml
-└── rules/
-    ├── builtin.toml           # [rules.<id>] severity/options/enabled
-    └── custom/
-        ├── no-todo.toml       # [[rule]] entries, kind selects the tier
-        └── scripts/           # Lua scripts referenced by script_path
+```toml
+[[rule]]
+id = "no-private-transactional"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+modifiers = ["private"]
+severity = "error"
+message = "@Transactional on a private method is ignored by Spring AOP."
+fix = "Make the method public or move transactional logic to another Spring bean."
 ```
 
-Project rules support four tiers via `kind`: `regex` (line patterns), `ast`
-(tree-sitter query + type predicates), `script` (sandboxed Lua), and eight
-parameterised built-in templates. That means a team can add a check like
-"declared `Integer` compared with `==`" without rebuilding javalint.
-
-Full reference: [docs/configuration.md](docs/configuration.md).
+`regex`, parameterised templates, raw tree-sitter `ast` queries, and sandboxed Lua 5.4 `script` rules are also supported. See [docs/rules.md](docs/rules.md) and [docs/configuration.md](docs/configuration.md).
 
 ## Built-in rules
 
@@ -103,34 +119,25 @@ Full reference: [docs/configuration.md](docs/configuration.md).
 | `hardcoded-credential` | String literals assigned to password/secret/token names | error | recommended |
 | `line-too-long` | Lines over `max` characters (default 120) | warning | recommended |
 | `switch-without-default` | Switch without a default branch | warning | recommended |
-| `switch-fallthrough` | Case that falls through to the next case | warning | recommended |
+| `switch-fallthrough` | Case that may fall through to the next case | warning | recommended |
 | `mutable-static-field` | Non-final static collection field | warning | recommended |
 | `todo-comment` | TODO/FIXME comments | warning | all |
 
-Details, options, and custom-rule syntax: [docs/rules.md](docs/rules.md).
+Without a `.javalint/config.toml`, javalint also enables a shipped best-practice pack (`default-string-equality`, `default-private-transactional`, `default-deprecated-boxed-constructor`, `default-weak-random`, `default-generic-exception`, `default-thread-sleep`, `default-sql-concat`, `default-todo-comment`). `javalint --init` materialises it into `.javalint/rules/custom/best-practices.toml`.
 
-## How the two phases differ
+## AI Agent Skill
 
-- javac is authoritative for compilation. Its diagnostics keep their file,
-  line, and source excerpt; javalint forces English diagnostics so parsing is
-  locale-independent.
-- The lint phase is syntax-level. `boxed-number-equality` tracks declared
-  local/field/parameter types, but there is no full type resolution or
-  cross-file analysis.
-- Parse errors are reported as `syntax-error` when the compile phase is off;
-  with javac enabled, its diagnostics are the single source of truth.
-- Files that cannot be read as UTF-8 are reported to stderr and skipped.
+A ready-to-use Agent Skill lives in `skills/javalint/` (`SKILL.md` + `references/`).
 
 ## Development
 
 ```bash
-cargo test --workspace
-cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test --workspace
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for adding rules and
-[docs/architecture.md](docs/architecture.md) for the design.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md).
 
 ## License
 

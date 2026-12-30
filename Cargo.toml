@@ -1,6 +1,6 @@
 [package]
 name = "javalint"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 description = "Compile-first Java linter with project-local rules"
@@ -8,6 +8,7 @@ description = "Compile-first Java linter with project-local rules"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+globset = "0.4"
 ignore = "0.4"
 mlua = { version = "0.10", features = ["lua54", "vendored"] }
 regex = "1"

@@ -1,0 +1,50 @@
+# Team custom rules demonstrating `pattern`, `java`, `exclude`, and `fix`.
+
+[[rule]]
+id = "no-string-eq"
+kind = "pattern"
+patterns = ["$A == $B", "$A != $B"]
+where = { A_type = ["String"], B_not_text = "null" }
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "Compare String $A with equals(), not ==/!=."
+fix = "Use Objects.equals($A, $B)."
+
+[[rule]]
+id = "no-self-comparison"
+kind = "pattern"
+patterns = ["$X == $X", "$X != $X"]
+severity = "error"
+message = "Comparing $X with itself is always constant."
+fix = "Verify whether you meant to compare two different variables."
+
+[[rule]]
+id = "no-private-transactional"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+modifiers = ["private"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "@Transactional on private methods is ignored by Spring AOP."
+fix = "Change visibility to public or move transactional logic to another Spring bean."
+
+[[rule]]
+id = "no-http-in-tx"
+kind = "java"
+target = "call"
+receiver = "RestTemplate"
+in_annotation = ["Transactional"]
+severity = "error"
+message = "Avoid external HTTP calls via RestTemplate inside @Transactional."
+fix = "Perform HTTP calls outside the database transaction boundary."
+
+[[rule]]
+id = "no-legacy-date"
+kind = "java"
+target = "import"
+import_pattern = '^java\.util\.Date$'
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "warning"
+message = "Do not use legacy java.util.Date."
+fix = "Use java.time.Instant or java.time.LocalDateTime instead."

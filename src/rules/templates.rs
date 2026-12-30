@@ -1,15 +1,13 @@
 //! Parameterised built-in analysers exposed to project rules via `kind`.
-//!
-//! These are the middle tier between line regexes and full scripts: no code
-//! execution, but enough structure for common team conventions.
 
 use anyhow::{bail, Context, Result};
 use regex::Regex;
 
 use crate::diagnostic::Diagnostic;
 use crate::source::{child_of_kind, invoked_name, node_text, simple_name};
-use crate::symbols::Symbols;
+use crate::symbols::{normalize_type_name, Symbols};
 
+use super::java_rule::call_matches_receiver;
 use super::{each_node, CheckCtx};
 
 const WRAPPERS: &[&str] = &[
@@ -111,9 +109,11 @@ pub fn validate(kind: &str, params: &toml::Value) -> Result<()> {
             if params.string("node", "").is_empty() {
                 bail!("kind {kind:?} requires a `node` kind");
             }
-            if params.get("pattern").is_none() {
-                bail!("kind {kind:?} requires a `pattern` regex");
-            }
+            let pattern = params
+                .get("pattern")
+                .and_then(toml::Value::as_str)
+                .with_context(|| format!("kind {kind:?} requires a `pattern` regex string"))?;
+            Regex::new(pattern).with_context(|| format!("invalid pattern regex for {kind:?}"))?;
         }
         "hardcoded-literal" => {
             if let Some(pattern) = params.get("name_pattern").and_then(toml::Value::as_str) {
@@ -126,32 +126,35 @@ pub fn validate(kind: &str, params: &toml::Value) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn apply(
     kind: &str,
     params: &toml::Value,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     ctx: &CheckCtx<'_>,
     symbols: &Symbols,
     out: &mut Vec<Diagnostic>,
 ) {
     match kind {
-        "typed-equality" => typed_equality(params, ctx, symbols, rule_id, message, out),
-        "forbidden-annotation" => forbidden_annotation(params, ctx, rule_id, message, out),
-        "forbidden-call" => forbidden_call(params, ctx, rule_id, message, out),
-        "forbidden-constructor" => forbidden_constructor(params, ctx, rule_id, message, out),
+        "typed-equality" => typed_equality(params, ctx, symbols, rule_id, message, fix, out),
+        "forbidden-annotation" => forbidden_annotation(params, ctx, rule_id, message, fix, out),
+        "forbidden-call" => forbidden_call(params, ctx, symbols, rule_id, message, fix, out),
+        "forbidden-constructor" => forbidden_constructor(params, ctx, rule_id, message, fix, out),
         "hardcoded-literal" => hardcoded_literal(
             params,
             "(?i)(password|passwd|secret|token|apikey|api_key)",
             ctx,
             rule_id,
             message,
+            fix,
             out,
         ),
-        "line-length" => line_length(params, ctx, rule_id, message, out),
-        "node-length" => node_length(params, ctx, rule_id, message, out),
-        "naming" => naming(params, ctx, rule_id, message, out),
-        "empty-block" => empty_block(params, ctx, rule_id, message, out),
+        "line-length" => line_length(params, ctx, rule_id, message, fix, out),
+        "node-length" => node_length(params, ctx, rule_id, message, fix, out),
+        "naming" => naming(params, ctx, rule_id, message, fix, out),
+        "empty-block" => empty_block(params, ctx, rule_id, message, fix, out),
         _ => {}
     }
 }
@@ -162,6 +165,7 @@ pub fn typed_equality(
     symbols: &Symbols,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let params = Params::new(options);
@@ -186,30 +190,17 @@ pub fn typed_equality(
         ) else {
             return;
         };
-        let left = &ctx.source.text[left.byte_range()];
-        let right = &ctx.source.text[right.byte_range()];
-        if null_exempt && (left.trim() == "null" || right.trim() == "null") {
+        let left_text = node_text(left, &ctx.source.text);
+        let right_text = node_text(right, &ctx.source.text);
+        if null_exempt && (left_text.trim() == "null" || right_text.trim() == "null") {
             return;
         }
-        if typed(left, &types, symbols) || typed(right, &types, symbols) {
-            ctx.report(rule_id, node, message, None, out);
+        if symbols.expr_has_type(left, &ctx.source.text, &types)
+            || symbols.expr_has_type(right, &ctx.source.text, &types)
+        {
+            ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
         }
     });
-}
-
-fn typed(text: &str, types: &[String], symbols: &Symbols) -> bool {
-    let trimmed = text.trim();
-    let name = trimmed
-        .rsplit('.')
-        .next()
-        .unwrap_or(trimmed)
-        .split('(')
-        .next()
-        .unwrap_or(trimmed);
-    symbols.has_type(name, types)
-        || types.iter().any(|ty| {
-            trimmed.contains(&format!("{ty}.valueOf(")) || trimmed.contains(&format!("new {ty}("))
-        })
 }
 
 pub fn forbidden_annotation(
@@ -217,6 +208,7 @@ pub fn forbidden_annotation(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let names = Params::new(params).strings("names", &[]);
@@ -229,7 +221,7 @@ pub fn forbidden_annotation(
                 .next()
                 .unwrap_or("");
             if names.iter().any(|wanted| wanted == simple_name(name)) {
-                ctx.report(rule_id, node, message, None, out);
+                ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
             }
         });
     }
@@ -238,8 +230,10 @@ pub fn forbidden_annotation(
 pub fn forbidden_call(
     params: &toml::Value,
     ctx: &CheckCtx<'_>,
+    symbols: &Symbols,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let options = Params::new(params);
@@ -252,17 +246,12 @@ pub fn forbidden_call(
         if !names.iter().any(|wanted| wanted == name) {
             return;
         }
-        if !receivers.is_empty() {
-            let text = &ctx.source.text[node.byte_range()];
-            let head = text.split('(').next().unwrap_or(text);
-            if !receivers
-                .iter()
-                .any(|receiver| head.starts_with(&format!("{receiver}.")))
-            {
-                return;
-            }
+        if !receivers.is_empty()
+            && !call_matches_receiver(node, &ctx.source.text, symbols, &receivers)
+        {
+            return;
         }
-        ctx.report(rule_id, node, message, None, out);
+        ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
     });
 }
 
@@ -271,19 +260,17 @@ pub fn forbidden_constructor(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let names = Params::new(params).strings("names", &[]);
     each_node(ctx.root, "object_creation_expression", &mut |node| {
-        let text = &ctx.source.text[node.byte_range()];
-        let Some(head) = text.strip_prefix("new ") else {
+        let Some(ty) = node.child_by_field_name("type") else {
             return;
         };
-        let head = head.split('(').next().unwrap_or(head);
-        let head = head.split('<').next().unwrap_or(head);
-        let simple = simple_name(head.trim());
-        if names.iter().any(|wanted| wanted == simple) {
-            ctx.report(rule_id, node, message, None, out);
+        let simple = normalize_type_name(node_text(ty, &ctx.source.text));
+        if names.iter().any(|wanted| wanted == &simple) {
+            ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
         }
     });
 }
@@ -294,6 +281,7 @@ pub fn hardcoded_literal(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let regex = Params::new(params).regex("name_pattern", default_pattern);
@@ -306,7 +294,7 @@ pub fn hardcoded_literal(
         }
         if let Some(value) = node.child_by_field_name("value") {
             if value.kind() == "string_literal" {
-                ctx.report(rule_id, node, message, None, out);
+                ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
             }
         }
     });
@@ -317,13 +305,14 @@ pub fn line_length(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let max = Params::new(params).usize("max", 120);
     for line in 1..=ctx.source.line_count() {
         let length = ctx.source.line_text(line).chars().count();
         if length > max {
-            ctx.report_at(
+            ctx.report_at_with_fix(
                 rule_id,
                 line,
                 max + 1,
@@ -332,6 +321,7 @@ pub fn line_length(
                 } else {
                     message.to_string()
                 },
+                fix.map(str::to_string),
                 None,
                 out,
             );
@@ -344,6 +334,7 @@ pub fn node_length(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let options = Params::new(params);
@@ -353,7 +344,7 @@ pub fn node_length(
         let start = ctx.source.line_col(node.start_byte()).0;
         let end = ctx.source.line_col(node.end_byte()).0;
         if end + 1 > start + max {
-            ctx.report(rule_id, node, message, None, out);
+            ctx.report_with_fix(rule_id, node, message, fix.map(str::to_string), None, out);
         }
     });
 }
@@ -363,6 +354,7 @@ pub fn naming(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let options = Params::new(params);
@@ -381,7 +373,14 @@ pub fn naming(
         }
         let name = node_text(name_node, &ctx.source.text);
         if !regex.is_match(name) {
-            ctx.report(rule_id, name_node, message, None, out);
+            ctx.report_with_fix(
+                rule_id,
+                name_node,
+                message,
+                fix.map(str::to_string),
+                None,
+                out,
+            );
         }
     });
 }
@@ -391,6 +390,7 @@ pub fn empty_block(
     ctx: &CheckCtx<'_>,
     rule_id: &str,
     message: &str,
+    fix: Option<&str>,
     out: &mut Vec<Diagnostic>,
 ) {
     let kind = Params::new(params).string("node", "");
@@ -403,7 +403,7 @@ pub fn empty_block(
             .children(&mut cursor)
             .any(|child| child.is_named() && !child.kind().contains("comment"));
         if !has_statement {
-            ctx.report(rule_id, block, message, None, out);
+            ctx.report_with_fix(rule_id, block, message, fix.map(str::to_string), None, out);
         }
     });
 }

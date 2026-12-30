@@ -1,0 +1,7 @@
+[compile]
+enabled = false
+
+[lint]
+preset = "recommended"
+rules_dir = "rules"
+allow_ignore_errors = false
