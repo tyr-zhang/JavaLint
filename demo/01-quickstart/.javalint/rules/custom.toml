@@ -1,0 +1,22 @@
+# Custom project rules — add `[[rule]]` entries here, or create any new `*.toml`
+# file in `.javalint/rules/` (all `.toml` files in this directory are loaded automatically).
+#
+# Example 1: Java code pattern matching (`kind = "pattern"`)
+# [[rule]]
+# id = "no-thread-sleep"
+# kind = "pattern"
+# pattern = "Thread.sleep($...)"
+# exclude = ["**/test/**", "**/*Test.java"]
+# severity = "warning"
+# message = "Avoid Thread.sleep() in production code."
+# fix = "Use ScheduledExecutorService or an async mechanism."
+#
+# Example 2: Declarative Java rule (`kind = "java"`)
+# [[rule]]
+# id = "no-legacy-date"
+# kind = "java"
+# target = "import"
+# import_pattern = '^java\.util\.Date$'
+# severity = "warning"
+# message = "Use java.time instead of java.util.Date."
+# fix = "Replace java.util.Date with java.time.Instant or LocalDateTime."

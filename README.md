@@ -3,7 +3,7 @@
 A fast, Java-focused linter built for **AI Coding Agents** and Java teams.
 
 - **Instant by default:** parses Java with `tree-sitter-java` in parallel (no JVM startup, no Maven/Gradle classpath required) and outputs token-efficient findings with remediation hints (`--format compact`).
-- **Simple Java-native custom rules:** add team conventions in `.javalint/rules/custom/*.toml` using **Semgrep-style Java patterns** (`$A == $B`, `Thread.sleep($...)`) or **declarative Java rules** (`target = "method"`, `has_annotation`, `modifiers`) — no tree-sitter syntax or scripting required.
+- **Simple Java-native custom rules:** add team conventions in `.javalint/rules/*.toml` (or inline in `.javalint/config.toml` or any `-c <file>` config) using **Semgrep-style Java patterns** (`$A == $B`, `Thread.sleep($...)`) or **declarative Java rules** (`target = "method"`, `has_annotation`, `modifiers`) — no tree-sitter syntax or scripting required.
 - **Built-in rule testing:** verify custom rules against positive/negative `.java` fixtures with `javalint test`.
 - **Optional `javac` compilation:** pass `--compile` (or set `compile.enabled = true`) when you also want real compiler diagnostics in one unified report.
 
@@ -42,7 +42,8 @@ cargo install --git https://github.com/tyr-zhang/JavaLint.git
 ## Quick start
 
 ```bash
-javalint --init                         # scaffold .javalint/ in the current directory
+javalint --init [dir]                   # scaffold .javalint/ in the project root
+javalint -c my-lint.toml src/           # run with a user-created standalone config file
 javalint src/                           # instant AST lint (default, no JDK required)
 javalint --format compact src/          # one-line-per-finding output for AI agents
 javalint --format json src/             # machine-readable report (includes `fix`)
@@ -57,7 +58,7 @@ Exit codes: `0` clean, `1` errors found (or any warning with `--strict`), `2` to
 
 ## Try the demos
 
-Three self-contained sample projects live under `demo/`:
+Five self-contained sample projects live under `demo/`:
 
 - `demo/01-quickstart/` — zero-config out-of-the-box checks on common AI-generated Java bugs:
   ```bash
@@ -66,16 +67,26 @@ Three self-contained sample projects live under `demo/`:
 - `demo/02-custom-rules/` — custom `pattern` & `java` rules, `exclude` globs for tests, `fix` interpolation, inline suppressions, and `javalint test` fixtures:
   ```bash
   javalint --format compact demo/02-custom-rules/src
-  javalint test demo/02-custom-rules/.javalint/rules/custom
+  javalint test demo/02-custom-rules/.javalint/rules
   ```
 - `demo/03-compile-check/` — two-phase `javac` compile + lint mode:
   ```bash
   javalint demo/03-compile-check
   ```
+- `demo/04-ceb-framework/` — CEB-Framework ruleset (`@InnerApi`/`@OuterApi` boundaries, `TxHelper` preference, `CebException`, `JsonHelper`, anti-HSG import guard):
+  ```bash
+  javalint --format compact demo/04-ceb-framework/src
+  javalint test demo/04-ceb-framework/.javalint/rules
+  ```
+- `demo/05-hsg-framework/` — HSG-Framework ruleset (`@Entrance` on `@PostMapping`, `@Transactional` `rollbackFor` & no-Feign-in-tx, `@Async` visibility, `KontException`, anti-CEB import guard):
+  ```bash
+  javalint --format compact demo/05-hsg-framework/src
+  javalint test demo/05-hsg-framework/.javalint/rules
+  ```
 
 ## Writing custom rules in 10 seconds
 
-Drop `.toml` files into `.javalint/rules/custom/`. Every rule supports optional `fix`, `paths`, and `exclude` globs.
+Drop `.toml` files into `.javalint/rules/` (or write `[[rule]]` inline in `.javalint/config.toml`). Every rule supports optional `fix`, `paths`, `exclude`, and `min_java`/`max_java`.
 
 **1. Java code pattern matching (`kind = "pattern"`):**
 
@@ -107,23 +118,28 @@ fix = "Make the method public or move transactional logic to another Spring bean
 
 `regex`, parameterised templates, raw tree-sitter `ast` queries, and sandboxed Lua 5.4 `script` rules are also supported. See [docs/rules.md](docs/rules.md) and [docs/configuration.md](docs/configuration.md).
 
-## Built-in rules
+## Built-in rules (`recommended` = runtime correctness only)
 
-| Rule | What it catches | Default | Strategies |
+By default (`preset = "recommended"`), `javalint` **only** enables rules that catch real runtime bugs (zero style/convention noise):
+
+| Rule | What it catches | Default | Presets |
 | --- | --- | --- | --- |
-| `system-out-print` | `System.out/err.print*` instead of a logger | warning | minimal, recommended |
-| `transactional-annotation` | `@Transactional` usage for boundary review | warning | minimal, recommended |
-| `boxed-number-equality` | `Integer`/other wrappers compared with `==`/`!=` | error | minimal, recommended |
-| `empty-catch` | Empty catch blocks | error | recommended |
-| `print-stack-trace` | `printStackTrace()` instead of a logger | warning | recommended |
-| `hardcoded-credential` | String literals assigned to password/secret/token names | error | recommended |
-| `line-too-long` | Lines over `max` characters (default 120) | warning | recommended |
-| `switch-without-default` | Switch without a default branch | warning | recommended |
-| `switch-fallthrough` | Case that may fall through to the next case | warning | recommended |
-| `mutable-static-field` | Non-final static collection field | warning | recommended |
-| `todo-comment` | TODO/FIXME comments | warning | all |
+| `string-equality` | `String` compared with `==`/`!=` | error | minimal, recommended |
+| `boxed-number-equality` | `Integer`/boxed wrappers compared with `==`/`!=` | error | minimal, recommended |
+| `self-comparison` | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` | error | minimal, recommended |
+| `bigdecimal-double-constructor` | `new BigDecimal(0.1)` / `double` precision loss | error | minimal, recommended |
+| `bigdecimal-equals` | `BigDecimal.equals()` scale pitfall (`1.0 != 1.00`) | error | recommended |
+| `empty-catch` | Empty catch blocks silently swallowing exceptions | error | minimal, recommended |
+| `return-in-finally` | `return`/`throw` in `finally` discarding `try`/`catch` exceptions | error | minimal, recommended |
+| `switch-fallthrough` | Switch case missing `break`/`return`/`throw` | error | recommended |
+| `collection-remove-in-foreach` | Mutating a collection inside its own `for-each` loop (`ConcurrentModificationException`) | error | minimal, recommended |
+| `equals-without-hashcode` | Overriding `equals()` without `hashCode()` (or vice versa) | error | recommended |
+| `inverted-null-check` | `x == null && x.foo()` or `x != null \|\| x.foo()` (`NullPointerException`) | error | minimal, recommended |
+| `private-spring-aop` | `@Transactional`/`@Async`/`@Cacheable` on `private`/`static`/`final` methods | error | minimal, recommended |
+| `mutable-static-field` | Non-final static mutable collection shared across threads | warning | recommended |
+| `java-version-feature` | Java 9–17 syntax/APIs newer than target `java_version` | error | minimal, recommended |
 
-Without a `.javalint/config.toml`, javalint also enables a shipped best-practice pack (`default-string-equality`, `default-private-transactional`, `default-deprecated-boxed-constructor`, `default-weak-random`, `default-generic-exception`, `default-thread-sleep`, `default-sql-concat`, `default-todo-comment`). `javalint --init` materialises it into `.javalint/rules/custom/best-practices.toml`.
+Optional style/convention/security rules (`hardcoded-credential`, `switch-without-default`, `system-out-print`, `transactional-annotation`, `print-stack-trace`, `line-too-long`, `todo-comment`) are off by default and can be enabled via `preset = "all"` or `lint.enable = [...]`.
 
 ## AI Agent Skill
 

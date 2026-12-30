@@ -1,59 +1,72 @@
 # Configuration
 
-## Discovery
+## Simple two-part model: Default Rules + Custom Rules
 
-javalint walks up from the first target (or the current directory) looking for
-`.javalint/config.toml`. The nearest one wins for the entire run; nested configs
-do not cascade. If none is found, built-in defaults apply: instant AST lint
-(`compile.enabled = false`), `recommended` preset, plus the shipped
-best-practice pack.
+Run `javalint --init` in the project root to scaffold `.javalint/`:
 
-`javalint --init` scaffolds `.javalint/config.toml`,
-`.javalint/rules/builtin.toml`, `.javalint/rules/custom/README.md`, and — when
-creating a new config — `.javalint/rules/custom/best-practices.toml`. It never
-overwrites existing files.
-
-## `config.toml`
-
-```toml
-[compile]
-enabled = false                      # true: also run javac in a temporary directory
-# release = "17"                     # passed to javac --release
-encoding = "UTF-8"
-classpath = ["lib/deps.jar", "build/classes"]
-ignore_missing_dependencies = false
-
-[lint]
-preset = "recommended"               # minimal | recommended | all
-rules_dir = "rules"                  # relative to .javalint/
-enable = ["todo-comment"]            # add rules outside the preset
-disable = ["line-too-long"]          # remove rules from any source
-allow_ignore_errors = false          # set true to allow suppressing error-level rules
+```text
+.javalint/
+├── config.toml          # Global settings, java_version, [rules.*] overrides, and optional inline [[rule]]
+└── rules/               # Any *.toml file here is auto-loaded as custom rules
+    └── custom.toml      # Created by `javalint --init`; add more *.toml files freely
 ```
 
-CLI flags override config for a single run:
-- `--compile` / `--no-compile` toggle the `javac` phase.
-- `--strict` makes warnings exit `1`.
-- `--format text | compact | json` selects output rendering (`compact` emits one line per finding with `| fix:` for AI coding agents).
+*(You can also place a single `javalint.toml` directly in the project root, or pass any standalone file with `-c / --config <file>`.)*
 
-## `rules/builtin.toml`
+## Scaffolding (`--init`)
 
-Override severity, options, or enabled state for built-in **and** custom rules:
+```bash
+javalint --init                     # scaffold .javalint/ in current directory (2 files)
+javalint --init path/to/project     # scaffold .javalint/ in a target directory
+javalint --init --force [dir]       # overwrite scaffold files (keeps your other rules/*.toml)
+```
+
+## `.javalint/config.toml`
 
 ```toml
+# Optional: target Java version (8 | 11 | 17 | 21; auto-detected from pom.xml / build.gradle if omitted)
+java_version = 17
+
+[lint]
+preset = "recommended"              # minimal | recommended | all
+default_rules = true                # built-in Java best-practice pack
+enable = []                         # extra rule ids to turn on
+disable = []                        # rule ids to turn off
+allow_ignore_errors = false         # set true to allow suppressing error-level rules
+
+# Optional javac compilation check:
+[compile]
+enabled = false                     # true (or --compile): also run javac in a temp dir
+# release = "17"
+encoding = "UTF-8"
+classpath = []
+ignore_missing_dependencies = false
+
+# Per-rule overrides:
 [rules."line-too-long"]
-severity = "warning"                 # error | warning | off
+severity = "warning"
 options = { max = 100 }
 
 [rules."default-thread-sleep"]
 enabled = false
+
+# Optional inline custom rules right inside config.toml:
+# [[rule]]
+# id = "no-self-eq"
+# kind = "pattern"
+# pattern = "$X == $X"
+# severity = "error"
+# message = "Self comparison on $X."
 ```
 
-Precedence (strongest to weakest):
-1. `lint.disable`, `enabled = false`, or `severity = "off"` — always off.
-2. `lint.enable`, `enabled = true` — always on.
-3. `lint.preset` membership — on by default.
-4. Custom rules in `rules/custom/` — on by default unless disabled.
+*(Legacy `.javalint/rules/builtin.toml` and `.javalint/rules/custom/*.toml` remain supported for backwards compatibility.)*
+
+## Precedence (strongest to weakest)
+
+1. `lint.disable`, `[rules."<id>"].enabled = false`, or `severity = "off"` — always off.
+2. `lint.enable` or `[rules."<id>"].enabled = true` — always on.
+3. `lint.preset` membership + `lint.default_rules` — default rules on by default.
+4. Custom `[[rule]]` entries in `config.toml` and `.javalint/rules/*.toml` — on by default unless disabled (a custom rule with the same `id` as a `default-*` rule overrides it).
 
 ## Inline suppressions
 
@@ -67,4 +80,4 @@ System.out.println("ok"); // javalint:ignore system-out-print
 
 - `// javalint:ignore-all` suppresses all eligible rules on the target line.
 - By default (`allow_ignore_errors = false`), `severity = "error"` rules cannot
-  be silenced by inline comments, preventing AI agents from bypassing hard gates.
+  be silenced by inline comments.

@@ -1,7 +1,23 @@
-[compile]
-enabled = false
+# .javalint/config.toml — project configuration
+# Default rules are enabled automatically. Add custom rules below (`[[rule]]`),
+# or create any `*.toml` file under `.javalint/rules/`.
+
+# Optional: target Java version (8 | 11 | 17 | 21; auto-detected from pom.xml / build.gradle if omitted)
+# java_version = 17
 
 [lint]
-preset = "recommended"
-rules_dir = "rules"
-allow_ignore_errors = false
+preset = "recommended"        # minimal | recommended | all
+default_rules = true          # built-in Java best-practice pack
+disable = []                  # disable any default rule by id
+allow_ignore_errors = false   # block `// javalint:ignore` on error rules
+
+# Optional: override default rule severity or options
+# [rules."line-too-long"]
+# severity = "warning"
+# options = { max = 120 }
+
+# Optional: enable javac compilation check (or pass `--compile` on CLI)
+# [compile]
+# enabled = false
+# encoding = "UTF-8"
+# classpath = []

@@ -1,6 +1,6 @@
 # Authoring and Testing Custom Rules
 
-Project-local rules live in `.javalint/rules/custom/*.toml`. Run `javalint --init` if `.javalint/` does not exist, and `javalint rules` to check existing rule IDs.
+Project-local rules live in `.javalint/rules/*.toml`, inline as `[[rule]]` inside `.javalint/config.toml`, or in any standalone `-c <file>` config. Run `javalint --init` if `.javalint/` does not exist, and `javalint rules` to check existing rule IDs.
 
 ## Common Rule Fields
 
@@ -12,6 +12,7 @@ Every `[[rule]]` entry supports:
 - `fix` (optional remediation guidance shown in output)
 - `paths` (optional include globs, e.g. `["src/main/**"]`)
 - `exclude` (optional exclude globs, e.g. `["**/test/**", "**/*Test.java"]`)
+- `min_java` / `max_java` (optional Java major version bounds, e.g. `min_java = 16`, `max_java = 8`)
 
 ## 1. Java Code Pattern Matching (`kind = "pattern"`, preferred)
 
@@ -60,7 +61,7 @@ Supported filters (all AND): `name`/`names`, `name_pattern`/`not_name_pattern`, 
 
 ## 4. Testing Custom Rules (`javalint test`)
 
-Add a `.test.java` file under `.javalint/rules/custom/` with `// rule: <id>` and `// expect: <id>` comments:
+Add a `.test.java` file in your `rules_dir` (or pass its path to `javalint test`) with `// rule: <id>` and `// expect: <id>` comments:
 
 ```java
 // rule: no-string-equality

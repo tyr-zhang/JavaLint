@@ -1,8 +1,4 @@
-[compile]
-enabled = false
-
 [lint]
 preset = "minimal"
-rules_dir = "rules"
-disable = ["transactional-annotation"]
+disable = ["string-equality", "private-spring-aop", "self-comparison"]
 allow_ignore_errors = false

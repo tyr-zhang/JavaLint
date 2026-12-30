@@ -1,4 +1,5 @@
-//! Project rules in `.javalint/rules/custom/*.toml`.
+//! Project rules loaded from `config.toml` (`[[rule]]`) and `.javalint/rules/*.toml`
+//! (with backwards-compatible support for `.javalint/rules/custom/*.toml`).
 //!
 //! `kind` selects the analysis tier:
 //! - `pattern`: Semgrep-style Java code pattern matching (`$A == $B`, `Thread.sleep($...)`)
@@ -10,14 +11,14 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::config::RuleSettings;
+use crate::config::{deserialize_opt_java_version, RuleSettings};
 use crate::diagnostic::{Diagnostic, Phase, Severity};
 use crate::source::{ParsedFile, SourceFile};
 use crate::symbols::Symbols;
@@ -45,12 +46,31 @@ pub struct CustomRule {
     pub fix: Option<String>,
     pub paths: Option<GlobSet>,
     pub exclude: Option<GlobSet>,
+    pub min_java: Option<u8>,
+    pub max_java: Option<u8>,
     pub kind: String,
     pub imp: RuleImpl,
     pub params: toml::Value,
 }
 
 impl CustomRule {
+    pub fn matches_java_version(&self, java_version: Option<u8>) -> bool {
+        let Some(v) = java_version else {
+            return true;
+        };
+        if let Some(min) = self.min_java {
+            if v < min {
+                return false;
+            }
+        }
+        if let Some(max) = self.max_java {
+            if v > max {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn matches_path(&self, rel_path: &Path) -> bool {
         if let Some(exclude) = &self.exclude {
             if exclude.is_match(rel_path) {
@@ -71,26 +91,30 @@ struct CustomFile {
 }
 
 #[derive(Debug, Deserialize)]
-struct CustomEntry {
-    id: String,
+pub struct CustomEntry {
+    pub id: String,
     #[serde(default = "default_severity")]
-    severity: String,
+    pub severity: String,
     #[serde(default = "default_kind")]
-    kind: String,
-    message: String,
-    fix: Option<String>,
+    pub kind: String,
+    pub message: String,
+    pub fix: Option<String>,
     #[serde(default)]
-    paths: Vec<String>,
+    pub paths: Vec<String>,
     #[serde(default)]
-    exclude: Vec<String>,
-    query: Option<String>,
+    pub exclude: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_java_version")]
+    pub min_java: Option<u8>,
+    #[serde(default, deserialize_with = "deserialize_opt_java_version")]
+    pub max_java: Option<u8>,
+    pub query: Option<String>,
     #[serde(rename = "where", default)]
-    predicates: HashMap<String, toml::Value>,
-    capture: Option<String>,
-    script: Option<String>,
-    script_path: Option<String>,
+    pub predicates: HashMap<String, toml::Value>,
+    pub capture: Option<String>,
+    pub script: Option<String>,
+    pub script_path: Option<String>,
     #[serde(flatten)]
-    params: HashMap<String, toml::Value>,
+    pub params: HashMap<String, toml::Value>,
 }
 
 fn default_severity() -> String {
@@ -101,32 +125,65 @@ fn default_kind() -> String {
     "regex".into()
 }
 
-pub fn load(dir: &Path) -> Result<Vec<CustomRule>> {
-    if !dir.is_dir() {
+/// Load all `.toml` rule files directly in `rules_dir/` as well as any legacy
+/// `rules_dir/custom/*.toml` files. `builtin.toml` is ignored as a legacy manifest.
+pub fn load_dir(rules_dir: &Path) -> Result<Vec<CustomRule>> {
+    if !rules_dir.is_dir() {
         return Ok(Vec::new());
     }
-    let mut paths: Vec<_> = fs::read_dir(dir)
-        .with_context(|| format!("reading {}", dir.display()))?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "toml")
-        })
-        .collect();
+    let mut paths: Vec<PathBuf> = Vec::new();
+    collect_toml_files(rules_dir, &mut paths)?;
+    let legacy_custom = rules_dir.join("custom");
+    if legacy_custom.is_dir() {
+        collect_toml_files(&legacy_custom, &mut paths)?;
+    }
     paths.sort();
 
     let mut rules = Vec::new();
     for path in paths {
         let text =
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-        parse_rules(&text, &path, dir, &mut rules)?;
+        let base_dir = path.parent().unwrap_or(rules_dir);
+        parse_rules(&text, &path, base_dir, &mut rules)?;
     }
     Ok(rules)
 }
 
-/// The shipped best-practice pack is used only when a project has no
-/// `.javalint/config.toml`; `--init` materialises the same file locally.
+fn collect_toml_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let path = entry?.path();
+        if path.is_file()
+            && path.extension().is_some_and(|ext| ext == "toml")
+            && path.file_name().is_none_or(|name| name != "builtin.toml")
+        {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Build custom rules declared inline inside `config.toml` (`[[rule]]`).
+pub fn build_entries(
+    entries: &[CustomEntry],
+    path: &Path,
+    base_dir: &Path,
+) -> Result<Vec<CustomRule>> {
+    let mut rules = Vec::new();
+    for entry in entries {
+        let rule = build_rule(entry, path, base_dir)?;
+        if rules.iter().any(|other: &CustomRule| other.id == rule.id) {
+            bail!(
+                "in {}: duplicate custom rule id {}",
+                path.display(),
+                rule.id
+            );
+        }
+        rules.push(rule);
+    }
+    Ok(rules)
+}
+
+/// Shipped default best-practice rule pack (active whenever `lint.default_rules = true`).
 pub const DEFAULT_RULES_SOURCE: &str = include_str!("../../templates/default-rules.toml");
 
 pub fn load_embedded() -> Result<Vec<CustomRule>> {
@@ -143,7 +200,7 @@ pub fn load_embedded() -> Result<Vec<CustomRule>> {
 fn parse_rules(text: &str, path: &Path, dir: &Path, rules: &mut Vec<CustomRule>) -> Result<()> {
     let file: CustomFile =
         toml::from_str(text).with_context(|| format!("parsing {}", path.display()))?;
-    for entry in file.rule {
+    for entry in &file.rule {
         let rule = build_rule(entry, path, dir)?;
         if rules.iter().any(|other: &CustomRule| other.id == rule.id) {
             bail!(
@@ -170,7 +227,7 @@ fn build_globset(globs: &[String], label: &str, rule_id: &str) -> Result<Option<
     Ok(Some(builder.build()?))
 }
 
-fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule> {
+fn build_rule(entry: &CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule> {
     let context = || format!("in {}", path.display());
     if entry.id.is_empty() {
         bail!("{}: rule id must not be empty", context());
@@ -178,6 +235,15 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
     let severity = Severity::parse(&entry.severity).with_context(context)?;
     let paths = build_globset(&entry.paths, "paths", &entry.id).with_context(context)?;
     let exclude = build_globset(&entry.exclude, "exclude", &entry.id).with_context(context)?;
+    if let (Some(min), Some(max)) = (entry.min_java, entry.max_java) {
+        if min > max {
+            bail!(
+                "{}: rule {}: min_java ({min}) cannot exceed max_java ({max})",
+                context(),
+                entry.id
+            );
+        }
+    }
     let kind = entry.kind.as_str();
     let mut rule = CustomRule {
         id: entry.id.clone(),
@@ -186,6 +252,8 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
         fix: entry.fix.clone(),
         paths,
         exclude,
+        min_java: entry.min_java,
+        max_java: entry.max_java,
         kind: entry.kind.clone(),
         imp: RuleImpl::Template,
         params: toml::Value::Table(toml::map::Map::new()),
@@ -193,7 +261,7 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
 
     match kind {
         "regex" => {
-            reject_fields(&entry, &[], Some(&["pattern"]))?;
+            reject_fields(entry, &[], Some(&["pattern"]))?;
             let pattern = entry
                 .params
                 .get("pattern")
@@ -212,54 +280,63 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
             );
         }
         "pattern" => {
-            reject_fields(&entry, &["where"], Some(&["pattern", "patterns"]))?;
+            reject_fields(entry, &["where"], Some(&["pattern", "patterns"]))?;
             let mut raw_patterns = Vec::new();
             if let Some(single) = entry.params.get("pattern") {
-                let s = single
-                    .as_str()
-                    .with_context(|| format!("{}: rule {}: `pattern` must be a string", context(), entry.id))?;
+                let s = single.as_str().with_context(|| {
+                    format!("{}: rule {}: `pattern` must be a string", context(), entry.id)
+                })?;
                 raw_patterns.push(s.to_string());
             }
             if let Some(multi) = entry.params.get("patterns") {
-                let arr = multi
-                    .as_array()
-                    .with_context(|| format!("{}: rule {}: `patterns` must be an array of strings", context(), entry.id))?;
+                let arr = multi.as_array().with_context(|| {
+                    format!(
+                        "{}: rule {}: `patterns` must be an array of strings",
+                        context(),
+                        entry.id
+                    )
+                })?;
                 for item in arr {
-                    let s = item
-                        .as_str()
-                        .with_context(|| format!("{}: rule {}: `patterns` entries must be strings", context(), entry.id))?;
+                    let s = item.as_str().with_context(|| {
+                        format!(
+                            "{}: rule {}: `patterns` entries must be strings",
+                            context(),
+                            entry.id
+                        )
+                    })?;
                     raw_patterns.push(s.to_string());
                 }
             }
             rule.imp = RuleImpl::Pattern(
-                PatternRule::new(raw_patterns, entry.predicates).with_context(context)?,
+                PatternRule::new(raw_patterns, entry.predicates.clone()).with_context(context)?,
             );
         }
         "java" => {
-            reject_fields(&entry, &[], None)?;
+            reject_fields(entry, &[], None)?;
             let mut map = toml::map::Map::new();
-            for (key, value) in entry.params {
-                map.insert(key, value);
+            for (key, value) in &entry.params {
+                map.insert(key.clone(), value.clone());
             }
             let params_val = toml::Value::Table(map);
             let java_rule = JavaRule::from_params(&params_val).with_context(context)?;
             rule.imp = RuleImpl::Java(Box::new(java_rule));
         }
         "ast" => {
-            reject_fields(&entry, &["query", "capture", "where"], Some(&[]))?;
-            let query = entry.query.with_context(|| {
+            reject_fields(entry, &["query", "capture", "where"], Some(&[]))?;
+            let query = entry.query.as_deref().with_context(|| {
                 format!("{}: rule {} (kind ast) requires query", context(), entry.id)
             })?;
             rule.imp = RuleImpl::Ast(
-                AstRule::new(&query, entry.capture, entry.predicates).with_context(context)?,
+                AstRule::new(query, entry.capture.clone(), entry.predicates.clone())
+                    .with_context(context)?,
             );
         }
         "script" => {
-            reject_fields(&entry, &["script", "script_path"], Some(&[]))?;
-            let (source, label) = match (entry.script, entry.script_path) {
-                (Some(source), None) => (source, format!("{}:{}", path.display(), entry.id)),
+            reject_fields(entry, &["script", "script_path"], Some(&[]))?;
+            let (source, label) = match (&entry.script, &entry.script_path) {
+                (Some(source), None) => (source.clone(), format!("{}:{}", path.display(), entry.id)),
                 (None, Some(relative)) => {
-                    let script_path = dir.join(&relative);
+                    let script_path = dir.join(relative);
                     let source = fs::read_to_string(&script_path)
                         .with_context(|| format!("reading script {}", script_path.display()))?;
                     (source, script_path.display().to_string())
@@ -275,10 +352,10 @@ fn build_rule(entry: CustomEntry, path: &Path, dir: &Path) -> Result<CustomRule>
             rule.imp = RuleImpl::Script(script);
         }
         other if TEMPLATE_KINDS.contains(&other) => {
-            reject_fields(&entry, &[], None)?;
+            reject_fields(entry, &[], None)?;
             let mut map = toml::map::Map::new();
-            for (key, value) in entry.params {
-                map.insert(key, value);
+            for (key, value) in &entry.params {
+                map.insert(key.clone(), value.clone());
             }
             rule.params = toml::Value::Table(map);
             templates::validate(kind, &rule.params).with_context(context)?;
@@ -326,6 +403,7 @@ fn reject_fields(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn check(
     rule: &CustomRule,
     rel_path: &Path,
@@ -333,6 +411,7 @@ pub fn check(
     parsed: &ParsedFile,
     symbols: &Symbols,
     settings: &RuleSettings,
+    java_version: Option<u8>,
     out: &mut Vec<Diagnostic>,
 ) {
     if !rule.matches_path(rel_path) {
@@ -343,6 +422,7 @@ pub fn check(
         root: parsed.tree.root_node(),
         settings,
         symbols,
+        java_version,
     };
     let fix = rule.fix.as_deref();
     match &rule.imp {
@@ -395,7 +475,7 @@ mod tests {
             "[[rule]]\nid = 'bad'\nkind = 'magic'\nmessage = 'x'\n",
         )
         .unwrap();
-        assert!(load(&dir).is_err());
+        assert!(load_dir(&dir).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -408,6 +488,8 @@ mod tests {
             fix: None,
             paths: None,
             exclude: None,
+            min_java: None,
+            max_java: None,
             kind: "regex".into(),
             imp: RuleImpl::Regex(Regex::new("TODO").unwrap()),
             params: toml::Value::Table(toml::map::Map::new()),
@@ -426,6 +508,7 @@ mod tests {
             &parsed,
             &symbols,
             &RuleSettings::default(),
+            None,
             &mut out,
         );
         assert_eq!(out.len(), 2);

@@ -1,0 +1,7 @@
+[lint]
+preset = "recommended"
+disable = [
+  "string-equality",
+  "private-spring-aop",
+]
+allow_ignore_errors = false

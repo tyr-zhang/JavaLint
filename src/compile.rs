@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use regex::Regex;
 
 use crate::config::CompileConfig;
@@ -22,15 +22,27 @@ pub struct CompileReport {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-pub fn run(files: &[PathBuf], config: &CompileConfig, cwd: &Path) -> Result<CompileReport> {
+pub fn run(
+    files: &[PathBuf],
+    config: &CompileConfig,
+    java_version: Option<u8>,
+    cwd: &Path,
+) -> Result<CompileReport> {
     if !config.enabled || files.is_empty() {
         return Ok(CompileReport {
             diagnostics: Vec::new(),
         });
     }
-    if Command::new("javac").arg("-version").output().is_err() {
-        bail!("javac not found on PATH: install a JDK or set compile.enabled = false");
-    }
+    let version_out = Command::new("javac")
+        .arg("-version")
+        .output()
+        .context("javac not found on PATH: install a JDK or set compile.enabled = false")?;
+    let javac_ver_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&version_out.stdout),
+        String::from_utf8_lossy(&version_out.stderr)
+    );
+    let javac_is_jdk8 = javac_ver_text.contains("1.8.");
 
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let temp =
@@ -66,8 +78,20 @@ pub fn run(files: &[PathBuf], config: &CompileConfig, cwd: &Path) -> Result<Comp
         .arg("-d")
         .arg(&temp)
         .arg(format!("@{}", args_file.display()));
-    if let Some(release) = &config.release {
-        if !release.is_empty() {
+    let effective_release = config
+        .release
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| java_version.map(|v| v.to_string()));
+    if let Some(release) = effective_release {
+        if javac_is_jdk8 {
+            command
+                .arg("-source")
+                .arg(&release)
+                .arg("-target")
+                .arg(&release);
+        } else {
             command.arg(format!("--release={release}"));
         }
     }

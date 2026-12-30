@@ -1,0 +1,87 @@
+# HSG-Framework lint ruleset (for services built on com.hisunglobal.hbs.*).
+
+# 1. Prevent cross-framework import contamination from CEB framework.
+[[rule]]
+id = "hsg-no-ceb-import"
+kind = "java"
+target = "import"
+import_pattern = '^com\.fusionbank\.ceb\.framework\.'
+severity = "error"
+message = "Do not import CEB framework classes in an HSG service."
+fix = "Use the HSG equivalent under com.hisunglobal.hbs.* (e.g. KontException, GenericDTO, GenericRspDTO)."
+
+# 2. Every @PostMapping endpoint in an HSG @RestController must carry @Entrance.
+[[rule]]
+id = "hsg-controller-require-entrance"
+kind = "java"
+target = "method"
+has_annotation = ["PostMapping"]
+not_annotation = ["Entrance"]
+in_annotation = ["RestController"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "HSG controller @PostMapping methods must declare @Entrance for audit and monitoring."
+fix = "Add @Entrance(sysName = ..., bizType = ..., operationType = ..., desc = ..., zhDesc = ...) on the endpoint method."
+
+# 3. @Transactional on private methods is silently ignored by Spring AOP.
+[[rule]]
+id = "hsg-no-private-transactional"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+modifiers = ["private"]
+severity = "error"
+message = "@Transactional on a private method is ignored by Spring AOP."
+fix = "Change method visibility to public or extract it to a separate Spring bean."
+
+# 4. @Transactional must specify rollbackFor (Spring defaults to RuntimeException only).
+[[rule]]
+id = "hsg-transactional-require-rollback-for"
+kind = "regex"
+pattern = '@Transactional(\s*($|//)|\s*\(\s*\))'
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "warning"
+message = "@Transactional should explicitly specify rollbackFor = Exception.class."
+fix = "Change to `@Transactional(rollbackFor = Exception.class)`."
+
+# 5. Do not invoke external Feign/core clients inside a @Transactional method.
+[[rule]]
+id = "hsg-no-feign-in-transactional"
+kind = "java"
+target = "call"
+receivers = ["CoreFeignClient", "CorpCoreClient", "FpsCorporateFeignClient", "BcsClient"]
+in_annotation = ["Transactional"]
+severity = "error"
+message = "Do not call remote Feign/Core clients inside a @Transactional database transaction."
+fix = "Move the remote RPC call outside @Transactional to avoid holding DB connections during network I/O."
+
+# 6. @Async on private methods is silently ignored by Spring AOP.
+[[rule]]
+id = "hsg-no-private-async"
+kind = "java"
+target = "method"
+has_annotation = ["Async"]
+modifiers = ["private"]
+severity = "error"
+message = "@Async on a private method is ignored by Spring AOP."
+fix = "Make the @Async method public and invoke it through a Spring-managed bean."
+
+# 7. Use KontException instead of raw Exception/RuntimeException.
+[[rule]]
+id = "hsg-use-kont-exception"
+kind = "forbidden-constructor"
+names = ["Exception", "RuntimeException"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "Throw KontException with ErrorCodes instead of generic Exception/RuntimeException."
+fix = "Replace with `new KontException(ErrorCodes.XXX, \"...\")`."
+
+# 8. String equality via == / !=.
+[[rule]]
+id = "hsg-no-string-equality"
+kind = "pattern"
+patterns = ["$A == $B", "$A != $B"]
+where = { A_type = ["String"], B_not_text = "null" }
+severity = "error"
+message = "Compare String $A with equals(), not ==/!=."
+fix = "Use Objects.equals($A, $B) or $A.equals($B)."

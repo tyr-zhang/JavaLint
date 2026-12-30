@@ -11,8 +11,7 @@ use super::{templates, CheckCtx};
 
 pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     match id {
-        "system-out-print" => system_out_print(ctx, out),
-        "transactional-annotation" => transactional_annotation(ctx, out),
+        "string-equality" => string_equality(ctx, out),
         "boxed-number-equality" => templates::typed_equality(
             &ctx.settings.options,
             ctx,
@@ -22,7 +21,21 @@ pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
             Some("Replace == / != with Objects.equals(a, b) or unbox to primitive."),
             out,
         ),
+        "self-comparison" => self_comparison(ctx, out),
+        "bigdecimal-double-constructor" => bigdecimal_double_constructor(ctx, out),
+        "bigdecimal-equals" => bigdecimal_equals(ctx, out),
         "empty-catch" => empty_catch(ctx, out),
+        "return-in-finally" => return_in_finally(ctx, out),
+        "switch-fallthrough" => switch_fallthrough(ctx, out),
+        "collection-remove-in-foreach" => collection_remove_in_foreach(ctx, out),
+        "equals-without-hashcode" => equals_without_hashcode(ctx, out),
+        "inverted-null-check" => inverted_null_check(ctx, out),
+        "private-spring-aop" => private_spring_aop(ctx, out),
+        "mutable-static-field" => mutable_static_field(ctx, out),
+        "java-version-feature" => java_version_feature(ctx, out),
+        // Optional style/convention/security rules (`preset = "all"` or `lint.enable`)
+        "system-out-print" => system_out_print(ctx, out),
+        "transactional-annotation" => transactional_annotation(ctx, out),
         "print-stack-trace" => print_stack_trace(ctx, out),
         "hardcoded-credential" => templates::hardcoded_literal(
             &ctx.settings.options,
@@ -35,11 +48,537 @@ pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
         ),
         "line-too-long" => line_too_long(ctx, out),
         "switch-without-default" => switch_without_default(ctx, out),
-        "switch-fallthrough" => switch_fallthrough(ctx, out),
-        "mutable-static-field" => mutable_static_field(ctx, out),
         "todo-comment" => todo_comment(ctx, out),
         other => unreachable!("unknown built-in rule: {other}"),
     }
+}
+
+fn string_equality(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    let mut table = toml::map::Map::new();
+    table.insert(
+        "types".into(),
+        toml::Value::Array(vec![toml::Value::String("String".into())]),
+    );
+    templates::typed_equality(
+        &toml::Value::Table(table),
+        ctx,
+        ctx.symbols,
+        "string-equality",
+        "Compare strings with equals(), not ==/!=.",
+        Some("Use Objects.equals(a, b) or a.equals(b)."),
+        out,
+    );
+}
+
+fn normalize_ws(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn expr_type_at(node: Node<'_>, ctx: &CheckCtx<'_>) -> Option<String> {
+    match node.kind() {
+        "identifier" => ctx
+            .symbols
+            .type_of_at(node_text(node, &ctx.source.text), node.start_byte())
+            .map(str::to_string),
+        "field_access" => {
+            let field = node.child_by_field_name("field")?;
+            ctx.symbols
+                .type_of_at(node_text(field, &ctx.source.text), node.start_byte())
+                .map(str::to_string)
+        }
+        "object_creation_expression" => {
+            let ty = node.child_by_field_name("type")?;
+            Some(simple_name(node_text(ty, &ctx.source.text).trim()).to_string())
+        }
+        _ => None,
+    }
+}
+
+fn self_comparison(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    // 1. Binary comparison: `x == x`, `x != x` (excluding float/double NaN check), `x < x`, etc.
+    each_node(ctx.root, "binary_expression", &mut |node| {
+        let Some(left) = node.child_by_field_name("left") else {
+            return;
+        };
+        let Some(right) = node.child_by_field_name("right") else {
+            return;
+        };
+        let Some(op) = node.child_by_field_name("operator") else {
+            return;
+        };
+        let op_text = node_text(op, &ctx.source.text);
+        if !matches!(op_text, "==" | "!=" | "<" | "<=" | ">" | ">=") {
+            return;
+        }
+        let lt = normalize_ws(node_text(left, &ctx.source.text));
+        let rt = normalize_ws(node_text(right, &ctx.source.text));
+        if lt.is_empty() || lt != rt {
+            return;
+        }
+        // Allow `d != d` on float/double (classic NaN check idiom).
+        if op_text == "!=" {
+            let ty = expr_type_at(left, ctx);
+            if matches!(ty.as_deref(), Some("double" | "Double" | "float" | "Float")) {
+                return;
+            }
+        }
+        ctx.report_with_fix(
+            "self-comparison",
+            node,
+            format!("Comparing `{lt}` with itself (`{op_text}`) is always constant."),
+            Some("Check whether you meant to compare two different variables or fields.".into()),
+            None,
+            out,
+        );
+    });
+
+    // 2. `x.equals(x)` and `Objects.equals(x, x)`
+    each_node(ctx.root, "method_invocation", &mut |node| {
+        if invoked_name(node, &ctx.source.text) != Some("equals") {
+            return;
+        }
+        let Some(args) = child_of_kind(node, "argument_list") else {
+            return;
+        };
+        let mut cursor = args.walk();
+        let arg_nodes: Vec<Node<'_>> = args
+            .children(&mut cursor)
+            .filter(|c| c.is_named() && !c.kind().contains("comment"))
+            .collect();
+        if arg_nodes.len() == 1 {
+            if let Some(obj) = node.child_by_field_name("object") {
+                let ot = normalize_ws(node_text(obj, &ctx.source.text));
+                let at = normalize_ws(node_text(arg_nodes[0], &ctx.source.text));
+                if !ot.is_empty() && ot == at {
+                    ctx.report_with_fix(
+                        "self-comparison",
+                        node,
+                        format!("Calling `{ot}.equals({at})` compares an expression with itself."),
+                        Some(
+                            "Verify whether the receiver or argument should be a different value."
+                                .into(),
+                        ),
+                        None,
+                        out,
+                    );
+                }
+            }
+        } else if arg_nodes.len() == 2 {
+            let a = normalize_ws(node_text(arg_nodes[0], &ctx.source.text));
+            let b = normalize_ws(node_text(arg_nodes[1], &ctx.source.text));
+            if !a.is_empty() && a == b {
+                ctx.report_with_fix(
+                    "self-comparison",
+                    node,
+                    format!("Comparing `{a}` with itself in `equals({a}, {b})`."),
+                    Some(
+                        "Verify whether one of the arguments should be a different variable."
+                            .into(),
+                    ),
+                    None,
+                    out,
+                );
+            }
+        }
+    });
+
+    // 3. Self-assignment: `x = x` (excluding `this.x = x`)
+    each_node(ctx.root, "assignment_expression", &mut |node| {
+        let Some(left) = node.child_by_field_name("left") else {
+            return;
+        };
+        let Some(right) = node.child_by_field_name("right") else {
+            return;
+        };
+        let Some(op) = node.child_by_field_name("operator") else {
+            return;
+        };
+        if node_text(op, &ctx.source.text) != "=" {
+            return;
+        }
+        if left.kind() == "identifier"
+            && right.kind() == "identifier"
+            && node_text(left, &ctx.source.text) == node_text(right, &ctx.source.text)
+        {
+            let name = node_text(left, &ctx.source.text);
+            ctx.report_with_fix(
+                "self-comparison",
+                node,
+                format!("Self-assignment `{name} = {name}` has no effect."),
+                Some(format!("Did you mean `this.{name} = {name}`?")),
+                None,
+                out,
+            );
+        }
+    });
+}
+
+fn bigdecimal_double_constructor(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "object_creation_expression", &mut |node| {
+        let Some(ty) = node.child_by_field_name("type") else {
+            return;
+        };
+        if simple_name(node_text(ty, &ctx.source.text).trim()) != "BigDecimal" {
+            return;
+        }
+        let Some(args) = child_of_kind(node, "argument_list") else {
+            return;
+        };
+        let mut cursor = args.walk();
+        let first_arg = args
+            .children(&mut cursor)
+            .find(|c| c.is_named() && !c.kind().contains("comment"));
+        let Some(arg) = first_arg else {
+            return;
+        };
+        let is_float_lit = arg.kind() == "decimal_floating_point_literal"
+            || (arg.kind() == "unary_expression"
+                && child_of_kind(arg, "decimal_floating_point_literal").is_some());
+        let arg_ty = expr_type_at(arg, ctx);
+        let is_float_var = matches!(
+            arg_ty.as_deref(),
+            Some("double" | "Double" | "float" | "Float")
+        );
+        if is_float_lit || is_float_var {
+            let arg_text = node_text(arg, &ctx.source.text);
+            ctx.report_with_fix(
+                "bigdecimal-double-constructor",
+                node,
+                format!("`new BigDecimal({arg_text})` introduces binary floating-point precision errors."),
+                Some(format!("Use `BigDecimal.valueOf({arg_text})` or `new BigDecimal(\"{arg_text}\")`.")),
+                None,
+                out,
+            );
+        }
+    });
+}
+
+fn bigdecimal_equals(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "method_invocation", &mut |node| {
+        if invoked_name(node, &ctx.source.text) != Some("equals") {
+            return;
+        }
+        let Some(obj) = node.child_by_field_name("object") else {
+            return;
+        };
+        let Some(args) = child_of_kind(node, "argument_list") else {
+            return;
+        };
+        let mut cursor = args.walk();
+        let arg_count = args
+            .children(&mut cursor)
+            .filter(|c| c.is_named() && !c.kind().contains("comment"))
+            .count();
+        if arg_count != 1 {
+            return;
+        }
+        let obj_text = node_text(obj, &ctx.source.text);
+        let is_bd = expr_type_at(obj, ctx)
+            .as_deref()
+            .is_some_and(|t| simple_name(t) == "BigDecimal")
+            || obj_text.starts_with("BigDecimal.");
+        if is_bd {
+            ctx.report_with_fix(
+                "bigdecimal-equals",
+                node,
+                "BigDecimal.equals() compares scale (e.g. 1.0 != 1.00), not numeric equality.",
+                Some("Use `a.compareTo(b) == 0` for numeric BigDecimal equality.".into()),
+                None,
+                out,
+            );
+        }
+    });
+}
+
+fn return_in_finally(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "finally_clause", &mut |clause| {
+        walk_skipping_nested_scopes(clause, &mut |node| {
+            if matches!(node.kind(), "return_statement" | "throw_statement") {
+                ctx.report_with_fix(
+                    "return-in-finally",
+                    node,
+                    "`return` or `throw` inside `finally` silently discards exceptions thrown in `try`/`catch`.",
+                    Some("Move the `return`/`throw` out of the `finally` block.".into()),
+                    None,
+                    out,
+                );
+            }
+        });
+    });
+}
+
+fn walk_skipping_nested_scopes<'tree>(node: Node<'tree>, visit: &mut impl FnMut(Node<'tree>)) {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if matches!(
+            child.kind(),
+            "lambda_expression" | "class_declaration" | "object_creation_expression"
+        ) {
+            continue;
+        }
+        visit(child);
+        walk_skipping_nested_scopes(child, visit);
+    }
+}
+
+const COLLECTION_MUTATORS: &[&str] =
+    &["remove", "removeAll", "retainAll", "add", "addAll", "clear"];
+
+fn collection_remove_in_foreach(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "enhanced_for_statement", &mut |loop_node| {
+        let Some(value) = loop_node.child_by_field_name("value") else {
+            return;
+        };
+        let Some(body) = loop_node.child_by_field_name("body") else {
+            return;
+        };
+        let col_name = normalize_ws(node_text(value, &ctx.source.text));
+        if col_name.is_empty() || !matches!(value.kind(), "identifier" | "field_access") {
+            return;
+        }
+        walk_skipping_nested_scopes(body, &mut |node| {
+            if node.kind() != "method_invocation" {
+                return;
+            }
+            let Some(method) = invoked_name(node, &ctx.source.text) else {
+                return;
+            };
+            if !COLLECTION_MUTATORS.contains(&method) {
+                return;
+            }
+            let Some(obj) = node.child_by_field_name("object") else {
+                return;
+            };
+            if normalize_ws(node_text(obj, &ctx.source.text)) != col_name {
+                return;
+            }
+            // If immediately followed by `break;` or `return;` in the same block, loop exits before next().
+            if followed_by_loop_exit(node) {
+                return;
+            }
+            ctx.report_with_fix(
+                "collection-remove-in-foreach",
+                node,
+                format!("Mutating `{col_name}.{method}(...)` inside a for-each loop over `{col_name}` throws ConcurrentModificationException."),
+                Some("Use `Iterator.remove()`, `Collection.removeIf(...)`, or collect items to remove after the loop.".into()),
+                None,
+                out,
+            );
+        });
+    });
+}
+
+fn followed_by_loop_exit(call: Node<'_>) -> bool {
+    let mut stmt = call;
+    while let Some(parent) = stmt.parent() {
+        if parent.kind() == "block" {
+            let mut next = stmt.next_named_sibling();
+            while let Some(sib) = next {
+                if !sib.kind().contains("comment") {
+                    return matches!(
+                        sib.kind(),
+                        "break_statement" | "return_statement" | "throw_statement"
+                    );
+                }
+                next = sib.next_named_sibling();
+            }
+            return false;
+        }
+        stmt = parent;
+    }
+    false
+}
+
+fn equals_without_hashcode(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "class_declaration", &mut |cls| {
+        let Some(body) = child_of_kind(cls, "class_body") else {
+            return;
+        };
+        let mut equals_node: Option<Node<'_>> = None;
+        let mut hashcode_node: Option<Node<'_>> = None;
+        let mut cursor = body.walk();
+        for child in body.children(&mut cursor) {
+            if child.kind() != "method_declaration" {
+                continue;
+            }
+            let Some(name_node) = child.child_by_field_name("name") else {
+                continue;
+            };
+            let name = node_text(name_node, &ctx.source.text);
+            let Some(params) = child.child_by_field_name("parameters") else {
+                continue;
+            };
+            let mut pcur = params.walk();
+            let param_nodes: Vec<Node<'_>> = params
+                .children(&mut pcur)
+                .filter(|c| c.kind() == "formal_parameter")
+                .collect();
+            if name == "equals" && param_nodes.len() == 1 {
+                if let Some(ty) = param_nodes[0].child_by_field_name("type") {
+                    if simple_name(node_text(ty, &ctx.source.text).trim()) == "Object" {
+                        equals_node = Some(child);
+                    }
+                }
+            } else if name == "hashCode" && param_nodes.is_empty() {
+                hashcode_node = Some(child);
+            }
+        }
+        match (equals_node, hashcode_node) {
+            (Some(eq), None) => ctx.report_with_fix(
+                "equals-without-hashcode",
+                eq,
+                "Class overrides `equals(Object)` without overriding `hashCode()`, breaking HashMap/HashSet.",
+                Some("Implement a matching `hashCode()` using the same fields as `equals()` (e.g. Objects.hash(...)).".into()),
+                None,
+                out,
+            ),
+            (None, Some(hc)) => ctx.report_with_fix(
+                "equals-without-hashcode",
+                hc,
+                "Class overrides `hashCode()` without overriding `equals(Object)`, breaking HashMap/HashSet.",
+                Some("Implement a matching `equals(Object)` consistent with `hashCode()`.".into()),
+                None,
+                out,
+            ),
+            _ => {}
+        }
+    });
+}
+
+fn inverted_null_check(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "binary_expression", &mut |node| {
+        let Some(op) = node.child_by_field_name("operator") else {
+            return;
+        };
+        let op_text = node_text(op, &ctx.source.text);
+        if !matches!(op_text, "&&" | "||") {
+            return;
+        }
+        let Some(left) = node.child_by_field_name("left") else {
+            return;
+        };
+        let Some(right) = node.child_by_field_name("right") else {
+            return;
+        };
+        let Some((var, is_eq_null)) = extract_null_check(left, &ctx.source.text) else {
+            return;
+        };
+        // `x == null && x.foo()` or `x != null || x.foo()` => guaranteed NPE when right evaluates!
+        let guaranteed_null_on_right =
+            (op_text == "&&" && is_eq_null) || (op_text == "||" && !is_eq_null);
+        if guaranteed_null_on_right && dereferences_var(right, &var, &ctx.source.text) {
+            let suggestion = if op_text == "&&" {
+                format!("Did you mean `{var} != null && ...` or `{var} == null || ...`?")
+            } else {
+                format!("Did you mean `{var} == null || ...` or `{var} != null && ...`?")
+            };
+            ctx.report_with_fix(
+                "inverted-null-check",
+                node,
+                format!("Inverted null check: `{var}` is guaranteed to be null when the right side of `{op_text}` executes (NullPointerException)."),
+                Some(suggestion),
+                None,
+                out,
+            );
+        }
+    });
+}
+
+fn extract_null_check(node: Node<'_>, source: &str) -> Option<(String, bool)> {
+    let inner = if node.kind() == "parenthesized_expression" {
+        let mut cursor = node.walk();
+        let found = node.children(&mut cursor).find(|c| c.is_named())?;
+        found
+    } else {
+        node
+    };
+    if inner.kind() != "binary_expression" {
+        return None;
+    }
+    let op = node_text(inner.child_by_field_name("operator")?, source);
+    let is_eq = match op {
+        "==" => true,
+        "!=" => false,
+        _ => return None,
+    };
+    let left = inner.child_by_field_name("left")?;
+    let right = inner.child_by_field_name("right")?;
+    if right.kind() == "null_literal" && matches!(left.kind(), "identifier" | "field_access") {
+        Some((normalize_ws(node_text(left, source)), is_eq))
+    } else if left.kind() == "null_literal" && matches!(right.kind(), "identifier" | "field_access")
+    {
+        Some((normalize_ws(node_text(right, source)), is_eq))
+    } else {
+        None
+    }
+}
+
+fn dereferences_var(node: Node<'_>, var: &str, source: &str) -> bool {
+    let mut found = false;
+    each_node(node, "method_invocation", &mut |call| {
+        if let Some(obj) = call.child_by_field_name("object") {
+            if normalize_ws(node_text(obj, source)) == var {
+                found = true;
+            }
+        }
+    });
+    if found {
+        return true;
+    }
+    each_node(node, "field_access", &mut |fa| {
+        if let Some(obj) = fa.child_by_field_name("object") {
+            if normalize_ws(node_text(obj, source)) == var {
+                found = true;
+            }
+        }
+    });
+    found
+}
+
+const SPRING_AOP_ANNOTATIONS: &[&str] = &[
+    "Transactional",
+    "Async",
+    "Cacheable",
+    "CacheEvict",
+    "CachePut",
+];
+
+fn private_spring_aop(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    each_node(ctx.root, "method_declaration", &mut |method| {
+        let Some(modifiers) = child_of_kind(method, "modifiers") else {
+            return;
+        };
+        let bad_mod = ["private", "static", "final"]
+            .into_iter()
+            .find(|m| has_modifier(method, m));
+        let Some(bad_mod) = bad_mod else {
+            return;
+        };
+        let mut cursor = modifiers.walk();
+        for child in modifiers.children(&mut cursor) {
+            if !matches!(child.kind(), "marker_annotation" | "annotation") {
+                continue;
+            }
+            let text = node_text(child, &ctx.source.text);
+            let raw = text
+                .trim_start_matches('@')
+                .split(['(', ' '])
+                .next()
+                .unwrap_or("");
+            let ann = simple_name(raw);
+            if SPRING_AOP_ANNOTATIONS.contains(&ann) {
+                ctx.report_with_fix(
+                    "private-spring-aop",
+                    method,
+                    format!("@{ann} on a `{bad_mod}` method is silently ignored by Spring AOP proxies."),
+                    Some(format!("Remove `{bad_mod}` (make the method public/non-final) or move @{ann} to a Spring bean method.")),
+                    None,
+                    out,
+                );
+                break;
+            }
+        }
+    });
 }
 
 fn system_out_print(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
@@ -308,19 +847,204 @@ fn mutable_static_field(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
         let text = &ctx.source.text[ty.byte_range()];
         let head = text.split('<').next().unwrap_or(text);
         if MUTABLE_COLLECTIONS.contains(&simple_name(head.trim())) {
+            let fix = if ctx.java_version.is_some_and(|v| v < 9) {
+                "Declare `static final` and wrap with Collections.unmodifiableList()/unmodifiableSet()/unmodifiableMap()."
+            } else {
+                "Declare `static final` and initialize with List.of()/Set.of()/Map.of()."
+            };
             ctx.report_with_fix(
                 "mutable-static-field",
                 field,
                 "Static collection is mutable: make it final and unmodifiable (or immutable).",
-                Some(
-                    "Declare `static final` and initialize with List.of()/Set.of()/Map.of()."
-                        .into(),
-                ),
+                Some(fix.into()),
                 None,
                 out,
             );
         }
     });
+}
+
+fn java_version_feature(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
+    let Some(target) = ctx.java_version else {
+        return;
+    };
+
+    // Java 9+: List.of / Set.of / Map.of / Map.ofEntries / Map.entry; Java 10+: *.copyOf
+    if target < 10 {
+        each_node(ctx.root, "method_invocation", &mut |node| {
+            let Some(obj) = node.child_by_field_name("object") else {
+                return;
+            };
+            let Some(name) = node.child_by_field_name("name") else {
+                return;
+            };
+            let obj_name = simple_name(node_text(obj, &ctx.source.text).trim());
+            let method = node_text(name, &ctx.source.text);
+            let is_col = matches!(obj_name, "List" | "Set" | "Map");
+            if !is_col {
+                return;
+            }
+            if target < 9
+                && (method == "of"
+                    || (obj_name == "Map" && matches!(method, "ofEntries" | "entry")))
+            {
+                ctx.report_with_fix(
+                    "java-version-feature",
+                    node,
+                    format!("{obj_name}.{method}() requires Java 9+, but project targets Java {target}."),
+                    Some(format!(
+                        "Use Java {target}-compatible collection initialization (e.g. Arrays.asList / Collections.unmodifiable*)."
+                    )),
+                    None,
+                    out,
+                );
+            } else if method == "copyOf" {
+                ctx.report_with_fix(
+                    "java-version-feature",
+                    node,
+                    format!("{obj_name}.copyOf() requires Java 10+, but project targets Java {target}."),
+                    Some(format!(
+                        "Copy into a new collection and wrap with Collections.unmodifiable* for Java {target}."
+                    )),
+                    None,
+                    out,
+                );
+            }
+        });
+    }
+
+    // Java 9+: private interface methods
+    if target < 9 {
+        each_node(ctx.root, "interface_body", &mut |body| {
+            let mut cursor = body.walk();
+            for child in body.children(&mut cursor) {
+                if child.kind() == "method_declaration" && has_modifier(child, "private") {
+                    ctx.report_with_fix(
+                        "java-version-feature",
+                        child,
+                        format!("Private interface methods require Java 9+, but project targets Java {target}."),
+                        Some("Move the helper logic to a package-private utility class or static helper.".into()),
+                        None,
+                        out,
+                    );
+                }
+            }
+        });
+    }
+
+    // Java 10+: `var` local variable type inference
+    if target < 10 {
+        for kind in ["local_variable_declaration", "enhanced_for_statement"] {
+            each_node(ctx.root, kind, &mut |node| {
+                if let Some(ty) = node.child_by_field_name("type") {
+                    if ty.kind() == "type_identifier" && node_text(ty, &ctx.source.text) == "var" {
+                        ctx.report_with_fix(
+                            "java-version-feature",
+                            ty,
+                            format!("`var` local variable inference requires Java 10+, but project targets Java {target}."),
+                            Some("Replace `var` with the explicit Java type.".into()),
+                            None,
+                            out,
+                        );
+                    }
+                }
+            });
+        }
+    }
+
+    // Java 14+: switch expressions and arrow switch rules (`case ... -> ...`)
+    if target < 14 {
+        each_node(ctx.root, "switch_expression", &mut |node| {
+            let parent_is_stmt = node.parent().is_some_and(|p| p.kind() == "block");
+            let has_arrow = has_descendant_kind(node, "switch_rule");
+            if !parent_is_stmt || has_arrow {
+                ctx.report_with_fix(
+                    "java-version-feature",
+                    node,
+                    format!("Switch expressions / arrow `case ->` require Java 14+, but project targets Java {target}."),
+                    Some("Rewrite as a traditional `switch` statement with `case ...: ... break;`.".into()),
+                    None,
+                    out,
+                );
+            }
+        });
+    }
+
+    // Java 15+: text blocks (`"""..."""`)
+    if target < 15 {
+        each_node(ctx.root, "string_literal", &mut |node| {
+            if child_of_kind(node, "multiline_string_fragment").is_some()
+                || node_text(node, &ctx.source.text).starts_with("\"\"\"")
+            {
+                ctx.report_with_fix(
+                    "java-version-feature",
+                    node,
+                    format!("Text blocks (`\"\"\"`) require Java 15+, but project targets Java {target}."),
+                    Some("Replace the text block with standard double-quoted string literals.".into()),
+                    None,
+                    out,
+                );
+            }
+        });
+    }
+
+    // Java 16+: records and pattern matching for instanceof (`x instanceof String s`)
+    if target < 16 {
+        each_node(ctx.root, "record_declaration", &mut |node| {
+            ctx.report_with_fix(
+                "java-version-feature",
+                node,
+                format!(
+                    "`record` declarations require Java 16+, but project targets Java {target}."
+                ),
+                Some(
+                    "Rewrite as a standard `final class` with private final fields and getters."
+                        .into(),
+                ),
+                None,
+                out,
+            );
+        });
+        each_node(ctx.root, "instanceof_expression", &mut |node| {
+            if node.child_by_field_name("name").is_some() {
+                ctx.report_with_fix(
+                    "java-version-feature",
+                    node,
+                    format!("Pattern matching for `instanceof` requires Java 16+, but project targets Java {target}."),
+                    Some("Check `x instanceof Type` first and cast explicitly inside the branch.".into()),
+                    None,
+                    out,
+                );
+            }
+        });
+    }
+
+    // Java 17+: sealed classes / interfaces (`sealed`, `non-sealed`, `permits`)
+    if target < 17 {
+        for kind in ["class_declaration", "interface_declaration"] {
+            each_node(ctx.root, kind, &mut |node| {
+                if has_modifier(node, "sealed")
+                    || has_modifier(node, "non-sealed")
+                    || child_of_kind(node, "permits").is_some()
+                {
+                    ctx.report_with_fix(
+                        "java-version-feature",
+                        node,
+                        format!("`sealed` / `permits` types require Java 17+, but project targets Java {target}."),
+                        Some("Remove `sealed`/`non-sealed`/`permits` modifiers for Java {target} compatibility.".replace("{target}", &target.to_string())),
+                        None,
+                        out,
+                    );
+                }
+            });
+        }
+    }
+}
+
+fn has_descendant_kind(node: Node<'_>, kind: &str) -> bool {
+    let mut found = false;
+    each_node(node, kind, &mut |_| found = true);
+    found
 }
 
 fn has_modifier(node: Node<'_>, name: &str) -> bool {

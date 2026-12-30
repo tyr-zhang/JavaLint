@@ -90,6 +90,7 @@ fn compile_phase_reports_syntax_errors() {
 fn lint_phase_reports_requested_conventions() {
     let project = Project::new();
     project.write("src/Demo.java", CONVENTIONS);
+    project.write(".javalint/config.toml", "[lint]\npreset = \"all\"\n");
     let output = project.run(&[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1));
@@ -109,7 +110,7 @@ fn config_disables_rules_and_overrides_severity() {
     project.write("src/Demo.java", CONVENTIONS);
     project.write(
         ".javalint/config.toml",
-        "[compile]\nenabled = true\n\n[lint]\npreset = \"minimal\"\ndisable = [\"system-out-print\", \"boxed-number-equality\"]\n",
+        "[compile]\nenabled = true\n\n[lint]\npreset = \"all\"\ndisable = [\"system-out-print\", \"boxed-number-equality\"]\n",
     );
     project.write(
         ".javalint/rules/builtin.toml",
@@ -148,19 +149,32 @@ fn custom_rules_directory_is_applied_and_json_is_valid() {
 fn init_scaffolds_rules_directory_without_clobbering() {
     let project = Project::new();
     assert!(project.run(&["--init"]).status.success());
-    for file in [
-        ".javalint/config.toml",
-        ".javalint/rules/builtin.toml",
-        ".javalint/rules/custom/README.md",
-    ] {
+    for file in [".javalint/config.toml", ".javalint/rules/custom.toml"] {
         assert!(project.root.join(file).is_file(), "missing {file}");
     }
+
     project.write(".javalint/config.toml", "# keep me\n");
     project.run(&["--init"]);
     assert_eq!(
         fs::read_to_string(project.root.join(".javalint/config.toml")).unwrap(),
         "# keep me\n"
     );
+
+    // `--init --force <dir>` initializes a target directory and overwrites scaffold files.
+    let sub = project.root.join("subproj");
+    assert!(project
+        .run(&["--init", sub.to_str().unwrap()])
+        .status
+        .success());
+    assert!(sub.join(".javalint/config.toml").is_file());
+    project.write("subproj/.javalint/config.toml", "# custom\n");
+    assert!(project
+        .run(&["--init", "--force", sub.to_str().unwrap()])
+        .status
+        .success());
+    assert!(fs::read_to_string(sub.join(".javalint/config.toml"))
+        .unwrap()
+        .contains("[lint]"));
 }
 
 #[test]
@@ -180,11 +194,11 @@ fn paths_with_spaces_reach_javac() {
     let project = Project::new();
     project.write(
         "src/with space/Demo.java",
-        "class Demo { void f() { System.out.println(1); } }\n",
+        "class Demo { void f(String a) { if (a == \"x\") {} } }\n",
     );
-    let stdout = project.stdout(&[]);
+    let stdout = project.stdout(&["--compile"]);
     assert!(!stdout.contains("javac-error"), "{stdout}");
-    assert!(stdout.contains("system-out-print"), "{stdout}");
+    assert!(stdout.contains("string-equality"), "{stdout}");
 }
 
 #[test]
@@ -394,50 +408,59 @@ const AI_STYLE_FIXTURE: &str = concat!(
 );
 
 #[test]
-fn default_best_practice_pack_is_active_without_config() {
+fn default_runtime_correctness_rules_are_active_without_style_noise() {
     let project = Project::new();
     project.write("src/AiCode.java", AI_STYLE_FIXTURE);
     let stdout = project.stdout(&[]);
     for rule in [
-        "default-string-equality",
-        "default-deprecated-boxed-constructor",
-        "default-thread-sleep",
-        "default-sql-concat",
+        "string-equality",
+        "boxed-number-equality",
         "mutable-static-field",
     ] {
         assert!(stdout.contains(rule), "missing {rule}: {stdout}");
     }
+    // Style/convention noise must NOT fire in default `recommended` preset.
+    for noise in [
+        "system-out-print",
+        "line-too-long",
+        "todo-comment",
+        "transactional-annotation",
+        "default-",
+    ] {
+        assert!(
+            !stdout.contains(noise),
+            "unexpected noise {noise}: {stdout}"
+        );
+    }
 }
 
 #[test]
-fn project_config_replaces_the_default_pack() {
+fn default_rules_can_be_disabled_in_config() {
     let project = Project::new();
     project.write("src/AiCode.java", AI_STYLE_FIXTURE);
     project.write(
-        ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\n",
+        "javalint.toml",
+        "[lint]\npreset = \"recommended\"\ndisable = [\"string-equality\"]\n",
     );
     let stdout = project.stdout(&[]);
-    assert!(!stdout.contains("default-"), "{stdout}");
+    assert!(!stdout.contains("string-equality"), "{stdout}");
     assert!(stdout.contains("boxed-number-equality"), "{stdout}");
 }
 
 #[test]
-fn init_materialises_default_pack_and_rules_can_be_disabled() {
+fn init_keeps_default_rules_active_and_individually_disableable() {
     let project = Project::new();
     assert!(project.run(&["--init"]).status.success());
-    let pack = project
-        .root
-        .join(".javalint/rules/custom/best-practices.toml");
-    assert!(pack.is_file(), "missing best-practices.toml");
+    assert!(project.root.join(".javalint/config.toml").is_file());
+    assert!(project.root.join(".javalint/rules/custom.toml").is_file());
     project.write("src/AiCode.java", AI_STYLE_FIXTURE);
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\ndisable = [\"default-thread-sleep\"]\n",
+        "[lint]\npreset = \"recommended\"\ndisable = [\"mutable-static-field\"]\n",
     );
     let stdout = project.stdout(&[]);
-    assert!(!stdout.contains("default-thread-sleep"), "{stdout}");
-    assert!(stdout.contains("default-string-equality"), "{stdout}");
+    assert!(!stdout.contains("mutable-static-field"), "{stdout}");
+    assert!(stdout.contains("string-equality"), "{stdout}");
 }
 
 #[test]
@@ -465,14 +488,10 @@ fn builtin_ai_safety_rules_cover_switch_and_static_state() {
         "[lint]\npreset = \"recommended\"\n",
     );
     let stdout = project.stdout(&[]);
-    for rule in [
-        "mutable-static-field",
-        "switch-without-default",
-        "switch-fallthrough",
-    ] {
+    for rule in ["mutable-static-field", "switch-fallthrough"] {
         assert!(stdout.contains(rule), "missing {rule}: {stdout}");
     }
-    assert!(!stdout.contains("default-"), "{stdout}");
+    assert!(!stdout.contains("switch-without-default"), "{stdout}");
 }
 
 #[test]
@@ -536,7 +555,7 @@ fn java_declarative_rule_supports_annotations_modifiers_and_exclude() {
     );
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"minimal\"\ndisable = [\"transactional-annotation\"]\n",
+        "[lint]\npreset = \"minimal\"\ndefault_rules = false\ndisable = [\"transactional-annotation\"]\n",
     );
     project.write(
         ".javalint/rules/custom/java-rules.toml",
@@ -561,6 +580,10 @@ exclude = ["**/test/**"]
 severity = "warning"
 message = "Use java.time instead of java.util.Date."
 "#,
+    );
+    project.write(
+        ".javalint/config.toml",
+        "[lint]\npreset = \"recommended\"\ndisable = [\"private-spring-aop\"]\n",
     );
     let stdout = project.stdout(&["--format", "compact"]);
     assert!(stdout.contains("OrderService.java"), "{stdout}");
@@ -683,6 +706,7 @@ fn regressions_scope_isolation_and_switch_control_flow() {
             "}\n",
         ),
     );
+    project.write(".javalint/config.toml", "[lint]\npreset = \"all\"\n");
     let stdout = project.stdout(&["--format", "compact"]);
     // Only methodA's Integer x == 1 fires; methodB's int x == 1 must NOT fire.
     assert_eq!(
@@ -698,6 +722,222 @@ fn regressions_scope_isolation_and_switch_control_flow() {
     );
     // Both case 1 (if/else return/break) and case 2 ({ break; }) terminate cleanly.
     assert!(!stdout.contains("switch-fallthrough"), "{stdout}");
-    // Static import `sleep(1)` is caught by `default-thread-sleep`.
-    assert!(stdout.contains("default-thread-sleep"), "{stdout}");
+}
+
+#[test]
+fn recommended_runtime_correctness_rules_catch_real_bugs() {
+    let project = Project::new();
+    project.write(
+        "src/RuntimeBugs.java",
+        concat!(
+            "import java.math.BigDecimal;\n",
+            "import java.util.*;\n",
+            "class RuntimeBugs {\n",
+            "  static List<String> SHARED = new ArrayList<>();\n",
+            "  int id;\n",
+            "  @Override public boolean equals(Object o) { return o == this; }\n",
+            "  @Transactional private void hiddenTx() {}\n",
+            "  int run(String s, Integer n, BigDecimal a, BigDecimal b, List<String> items, double d) {\n",
+            "    if (s == \"ok\") {}\n",
+            "    if (n == 200) {}\n",
+            "    if (n == n) {}\n",
+            "    if (d != d) {}\n", // valid NaN check -> must NOT trigger self-comparison
+            "    BigDecimal bad = new BigDecimal(0.1);\n",
+            "    if (a.equals(b)) {}\n",
+            "    if (s == null && s.isEmpty()) {}\n",
+            "    if (s != null || s.length() > 0) {}\n",
+            "    for (String item : items) { items.remove(item); }\n",
+            "    for (String item : items) { items.remove(item); break; }\n", // safe exit -> no CME
+            "    try { return 1; } catch (Exception e) {} finally { return 2; }\n",
+            "  }\n",
+            "  void styleOnly() { System.out.println(\"not a runtime bug\"); /* TODO */ }\n",
+            "}\n",
+        ),
+    );
+    let stdout = project.stdout(&["--format", "compact", "src/"]);
+    for expected in [
+        "[mutable-static-field]",
+        "[equals-without-hashcode]",
+        "[private-spring-aop]",
+        "[string-equality]",
+        "[boxed-number-equality]",
+        "[self-comparison]",
+        "[bigdecimal-double-constructor]",
+        "[bigdecimal-equals]",
+        "[inverted-null-check]",
+        "[collection-remove-in-foreach]",
+        "[empty-catch]",
+        "[return-in-finally]",
+    ] {
+        assert!(stdout.contains(expected), "missing {expected}:\n{stdout}");
+    }
+    // NaN check `d != d` and `items.remove(item); break;` must NOT false-positive.
+    assert_eq!(stdout.matches("[self-comparison]").count(), 1, "{stdout}");
+    assert_eq!(
+        stdout.matches("[collection-remove-in-foreach]").count(),
+        1,
+        "{stdout}"
+    );
+    // Zero style/convention noise!
+    assert!(!stdout.contains("system-out-print"), "{stdout}");
+    assert!(!stdout.contains("todo-comment"), "{stdout}");
+}
+
+#[test]
+fn explicit_config_file_with_inline_rules_and_flat_rules_dir() {
+    let project = Project::new();
+    project.write(
+        "src/Demo.java",
+        concat!(
+            "import java.util.Date;\n",
+            "class Demo {\n",
+            "  void f(int x) { if (x == x) {} }\n",
+            "}\n",
+        ),
+    );
+    // Standalone user-created config file with inline [[rule]] and [rules.*] override.
+    project.write(
+        "team-lint.toml",
+        r#"
+[lint]
+preset = "minimal"
+default_rules = false
+rules_dir = "extra-rules"
+
+[[rule]]
+id = "inline-no-self-eq"
+kind = "pattern"
+pattern = "$X == $X"
+severity = "error"
+message = "Self comparison on $X."
+"#,
+    );
+    project.write(
+        "extra-rules/date.toml",
+        r#"
+[[rule]]
+id = "flat-no-date"
+kind = "java"
+target = "import"
+import_pattern = '^java\.util\.Date$'
+severity = "warning"
+message = "Avoid java.util.Date."
+"#,
+    );
+    let stdout = project.stdout(&["-c", "team-lint.toml", "--format", "compact", "src/"]);
+    assert!(stdout.contains("inline-no-self-eq"), "{stdout}");
+    assert!(stdout.contains("flat-no-date"), "{stdout}");
+}
+
+#[test]
+fn java_version_guard_catches_newer_syntax_and_adapts_fixes() {
+    let project = Project::new();
+    // Auto-detect Java 8 from pom.xml without even needing javalint.toml.
+    project.write(
+        "pom.xml",
+        "<project><properties><java.version>1.8</java.version></properties></project>\n",
+    );
+    project.write(
+        "src/Modern.java",
+        concat!(
+            "import java.util.*;\n",
+            "sealed interface S permits Modern {\n",
+            "  private void helper() {}\n",
+            "}\n",
+            "final class Modern implements S {\n",
+            "  static List<String> CACHE = new ArrayList<>();\n",
+            "  record Point(int x) {}\n",
+            "  void demo(Object o, int n) {\n",
+            "    var xs = List.of(\"a\");\n",
+            "    String tb = \"\"\"\nhello\n\"\"\";\n",
+            "    int r = switch (n) { case 1 -> 1; default -> 2; };\n",
+            "    if (o instanceof String s) { s.length(); }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let out8 = project.stdout(&["--format", "compact", "src/"]);
+    assert!(out8.contains("[java-version-feature]"), "{out8}");
+    assert!(out8.contains("List.of() requires Java 9+"), "{out8}");
+    assert!(
+        out8.contains("Private interface methods require Java 9+"),
+        "{out8}"
+    );
+    assert!(
+        out8.contains("`var` local variable inference requires Java 10+"),
+        "{out8}"
+    );
+    assert!(
+        out8.contains("Switch expressions / arrow `case ->` require Java 14+"),
+        "{out8}"
+    );
+    assert!(
+        out8.contains("Text blocks (`\"\"\"`) require Java 15+"),
+        "{out8}"
+    );
+    assert!(
+        out8.contains("`record` declarations require Java 16+"),
+        "{out8}"
+    );
+    assert!(
+        out8.contains("Pattern matching for `instanceof` requires Java 16+"),
+        "{out8}"
+    );
+    assert!(
+        out8.contains("`sealed` / `permits` types require Java 17+"),
+        "{out8}"
+    );
+    // mutable-static-field adapts fix for Java 8!
+    assert!(
+        out8.contains("Collections.unmodifiableList()"),
+        "expected Java 8 fix hint: {out8}"
+    );
+
+    // Overriding via CLI `--java-version 17` clears all version errors and restores List.of() fix.
+    let out17 = project.stdout(&["--java-version", "17", "--format", "compact", "src/"]);
+    assert!(!out17.contains("[java-version-feature]"), "{out17}");
+    assert!(
+        out17.contains("List.of()/Set.of()/Map.of()"),
+        "expected Java 17 fix hint: {out17}"
+    );
+}
+
+#[test]
+fn custom_rules_respect_min_java_and_max_java() {
+    let project = Project::new();
+    project.write(
+        "javalint.toml",
+        r#"
+java_version = 8
+
+[lint]
+preset = "minimal"
+default_rules = false
+
+[[rule]]
+id = "java8-only-rule"
+kind = "regex"
+pattern = 'TARGET'
+max_java = 8
+severity = "warning"
+message = "Java 8 rule fired"
+
+[[rule]]
+id = "java17-only-rule"
+kind = "regex"
+pattern = 'TARGET'
+min_java = 17
+severity = "warning"
+message = "Java 17 rule fired"
+"#,
+    );
+    project.write("src/Demo.java", "class Demo { String s = \"TARGET\"; }\n");
+
+    let out8 = project.stdout(&["--format", "compact", "src/"]);
+    assert!(out8.contains("java8-only-rule"), "{out8}");
+    assert!(!out8.contains("java17-only-rule"), "{out8}");
+
+    let out17 = project.stdout(&["--java-version", "17", "--format", "compact", "src/"]);
+    assert!(!out17.contains("java8-only-rule"), "{out17}");
+    assert!(out17.contains("java17-only-rule"), "{out17}");
 }

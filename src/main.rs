@@ -34,6 +34,14 @@ struct Cli {
     /// Java files or directories to check (default: current directory).
     paths: Vec<PathBuf>,
 
+    /// Use an explicit config file instead of discovering `.javalint/config.toml`.
+    #[arg(short = 'c', long = "config", global = true)]
+    config: Option<PathBuf>,
+
+    /// Target Java major version (e.g. 8, 11, 17, 21; overrides config and auto-detection).
+    #[arg(long = "java-version", global = true, value_parser = parse_java_version_cli)]
+    java_version: Option<u8>,
+
     /// Output format.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
@@ -50,9 +58,13 @@ struct Cli {
     #[arg(long)]
     strict: bool,
 
-    /// Scaffold `.javalint/` in the current directory.
+    /// Scaffold `.javalint/` in the target directory (default: current directory).
     #[arg(long)]
     init: bool,
+
+    /// Overwrite existing `.javalint/` scaffold files when used with `--init`.
+    #[arg(long, requires = "init")]
+    force: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -68,7 +80,7 @@ enum Command {
     Rules,
     /// Run rule unit tests annotated with `// expect: <rule-id>`.
     Test {
-        /// Test `.java` files or directories (defaults to `.javalint/rules/`).
+        /// Test `.java` files or directories (defaults to configured `rules_dir` or project root).
         paths: Vec<PathBuf>,
     },
     /// Print the tree-sitter-java AST of a `.java` file for rule authoring.
@@ -76,6 +88,10 @@ enum Command {
         /// Path to the `.java` file to inspect.
         file: PathBuf,
     },
+}
+
+fn parse_java_version_cli(raw: &str) -> Result<u8, String> {
+    config::parse_java_version(raw).map_err(|e| e.to_string())
 }
 
 fn main() -> ExitCode {
@@ -91,9 +107,13 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode> {
     let cwd = std::env::current_dir()?;
     if cli.init {
-        let written = config::init(&cwd)?;
+        let target_dir = cli.paths.first().cloned().unwrap_or_else(|| cwd.clone());
+        let written = config::init(&target_dir, cli.force)?;
         if written.is_empty() {
-            println!("javalint: .javalint/ already configured; nothing to do");
+            println!(
+                "javalint: {} already configured; use --force to overwrite",
+                target_dir.join(config::CONFIG_DIR).display()
+            );
         } else {
             for path in written {
                 println!("created {}", path.display());
@@ -121,15 +141,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             .map(PathBuf::as_path)
             .unwrap_or_else(|| Path::new(".")),
     };
-    let loaded = config::discover(start)?;
-    let active = rules::resolve(&loaded.config.lint, &loaded.root, loaded.path.is_none())
-        .with_context(|| {
-            loaded
-                .path
-                .as_ref()
-                .map(|path| format!("in {}", path.display()))
-                .unwrap_or_else(|| "in default configuration".to_string())
-        })?;
+    let loaded = match &cli.config {
+        Some(path) => config::load_file(path)?,
+        None => config::discover(start)?,
+    };
+    let java_version = loaded.effective_java_version(cli.java_version);
+    let active = rules::resolve(&loaded, java_version).with_context(|| {
+        loaded
+            .path
+            .as_ref()
+            .map(|path| format!("in {}", path.display()))
+            .unwrap_or_else(|| "in default configuration".to_string())
+    })?;
 
     if let Some(Command::Rules) = cli.command {
         for meta in BUILTIN_RULES {
@@ -164,10 +187,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 
     if let Some(Command::Test { paths }) = &cli.command {
+        let rules_dir = loaded.resolved_rules_dir();
         let summary = rule_test::run(
             paths,
             &loaded.root,
+            rules_dir.as_deref(),
             &active,
+            java_version,
             loaded.config.lint.allow_ignore_errors,
         )?;
         print!("{}", summary.output);
@@ -201,7 +227,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if run_compile {
         let mut compile_cfg = loaded.config.compile;
         compile_cfg.enabled = true;
-        let report: CompileReport = compile::run(&files, &compile_cfg, &loaded.root)?;
+        let report: CompileReport = compile::run(&files, &compile_cfg, java_version, &loaded.root)?;
         diagnostics.extend(report.diagnostics);
     }
 
@@ -209,6 +235,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         &files,
         &loaded.root,
         &active,
+        java_version,
         !run_compile,
         loaded.config.lint.allow_ignore_errors,
     );
@@ -236,6 +263,7 @@ fn lint_files_parallel(
     files: &[PathBuf],
     root: &Path,
     active: &[ActiveRule],
+    java_version: Option<u8>,
     report_parser_syntax_errors: bool,
     allow_ignore_errors: bool,
 ) -> Vec<Diagnostic> {
@@ -249,6 +277,7 @@ fn lint_files_parallel(
             files,
             root,
             active,
+            java_version,
             report_parser_syntax_errors,
             allow_ignore_errors,
         );
@@ -263,6 +292,7 @@ fn lint_files_parallel(
                     chunk,
                     root,
                     active,
+                    java_version,
                     report_parser_syntax_errors,
                     allow_ignore_errors,
                 )
@@ -282,6 +312,7 @@ fn lint_chunk(
     files: &[PathBuf],
     root: &Path,
     active: &[ActiveRule],
+    java_version: Option<u8>,
     report_parser_syntax_errors: bool,
     allow_ignore_errors: bool,
 ) -> Vec<Diagnostic> {
@@ -322,6 +353,7 @@ fn lint_chunk(
             &source,
             &parsed,
             &symbols,
+            java_version,
             &mut file_diags,
         );
         file_diags.retain(|d| !suppressions.is_suppressed(d, allow_ignore_errors));

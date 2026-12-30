@@ -1,20 +1,23 @@
-# javalint — project-local configuration
+# .javalint/config.toml — project configuration
+# Default rules are enabled automatically. Add custom rules below (`[[rule]]`),
+# or create any `*.toml` file under `.javalint/rules/`.
 
-# Optional compile phase: disabled by default for instant (<50ms) AI agent
-# feedback loops. Pass `--compile` on the CLI or set `enabled = true` here to
-# run javac in a temporary directory.
-[compile]
-enabled = false
-# release = "17"            # default: the installed JDK's release
-encoding = "UTF-8"
-classpath = []              # entries relative to this config's parent dir
-ignore_missing_dependencies = false
+# Optional: target Java version (8 | 11 | 17 | 21; auto-detected from pom.xml / build.gradle if omitted)
+# java_version = 17
 
-# Lint rules: strategies are built into the binary; `.javalint/rules/` holds
-# per-rule settings and project-local custom rules.
 [lint]
-preset = "recommended"      # minimal | recommended | all
-rules_dir = "rules"
-enable = []                 # extra built-in/custom rule ids
-disable = []                # rule ids to turn off
-allow_ignore_errors = false # prevent `// javalint:ignore` from silencing error rules
+preset = "recommended"        # minimal | recommended | all
+default_rules = true          # built-in Java best-practice pack
+disable = []                  # disable any default rule by id
+allow_ignore_errors = false   # block `// javalint:ignore` on error rules
+
+# Optional: override default rule severity or options
+# [rules."line-too-long"]
+# severity = "warning"
+# options = { max = 120 }
+
+# Optional: enable javac compilation check (or pass `--compile` on CLI)
+# [compile]
+# enabled = false
+# encoding = "UTF-8"
+# classpath = []

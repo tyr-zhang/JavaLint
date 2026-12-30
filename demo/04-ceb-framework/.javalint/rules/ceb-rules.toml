@@ -1,0 +1,87 @@
+# CEB-Framework lint ruleset (for services built on hkvb-ceb-framework).
+
+# 1. Prevent cross-framework import contamination (especially by AI agents working across repos).
+[[rule]]
+id = "ceb-no-hsg-import"
+kind = "java"
+target = "import"
+import_pattern = '^com\.hisunglobal\.'
+severity = "error"
+message = "Do not import HSG framework classes in a CEB-framework service."
+fix = "Use the CEB equivalent under com.fusionbank.ceb.framework.* (e.g. CebException, GenericDTO, GenericRspDTO)."
+
+# 2. Every @RestController must declare an explicit API boundary annotation.
+[[rule]]
+id = "ceb-controller-api-boundary"
+kind = "java"
+target = "class"
+has_annotation = ["RestController"]
+not_annotation = ["InnerApi", "OuterApi", "AdminApi", "XxlJobApi"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "CEB @RestController must declare an API boundary (@InnerApi, @OuterApi, @AdminApi, or @XxlJobApi)."
+fix = "Add @InnerApi, @OuterApi, @AdminApi, or @XxlJobApi on the controller class."
+
+# 3. @Transactional on private methods is silently ignored by Spring AOP.
+[[rule]]
+id = "ceb-no-private-transactional"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+modifiers = ["private"]
+severity = "error"
+message = "@Transactional on a private method is ignored by Spring AOP."
+fix = "Use programmatic TxHelper or change method visibility to public."
+
+# 4. Prefer programmatic TxHelper over @Transactional in CEB services.
+[[rule]]
+id = "ceb-prefer-tx-helper"
+kind = "java"
+target = "method"
+has_annotation = ["Transactional"]
+not_modifiers = ["private"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "warning"
+message = "Prefer programmatic TxHelper over declarative @Transactional in CEB services."
+fix = "Wrap the minimal DB write block with TxHelper to avoid long transactions and AOP self-invocation pitfalls."
+
+# 5. Use CebException with ExpType instead of raw Exception/RuntimeException.
+[[rule]]
+id = "ceb-use-ceb-exception"
+kind = "forbidden-constructor"
+names = ["Exception", "RuntimeException"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "error"
+message = "Throw CebException with an ExpType error code instead of generic Exception/RuntimeException."
+fix = "Replace with `new CebException(ExpType.XXX, \"...\")`."
+
+# 6. Reuse framework JsonHelper instead of instantiating new ObjectMapper().
+[[rule]]
+id = "ceb-use-json-helper"
+kind = "forbidden-constructor"
+names = ["ObjectMapper"]
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "warning"
+message = "Avoid creating new ObjectMapper() instances directly."
+fix = "Use com.fusionbank.ceb.framework.springext.helper.JsonHelper."
+
+# 7. Avoid legacy java.util.Date in new CEB code.
+[[rule]]
+id = "ceb-no-legacy-date"
+kind = "java"
+target = "import"
+import_pattern = '^java\.util\.Date$'
+exclude = ["**/test/**", "**/*Test.java"]
+severity = "warning"
+message = "Avoid legacy java.util.Date in CEB services."
+fix = "Use java.time.LocalDate, LocalDateTime, or Instant (with @ValidDate on DTOs)."
+
+# 8. String equality via == / !=.
+[[rule]]
+id = "ceb-no-string-equality"
+kind = "pattern"
+patterns = ["$A == $B", "$A != $B"]
+where = { A_type = ["String"], B_not_text = "null" }
+severity = "error"
+message = "Compare String $A with equals(), not ==/!=."
+fix = "Use Objects.equals($A, $B) or $A.equals($B)."

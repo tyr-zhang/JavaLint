@@ -2,45 +2,44 @@
 
 ## Built-in rules
 
-Eleven built-in rules, grouped by purpose. Strategies select them in bulk:
-`minimal` (the three original checks), `recommended` (everything except
-TODO/FIXME), `all` (everything).
+By default (`preset = "recommended"`), `javalint` only enables **runtime-correctness rules** — genuine bugs that cause crashes, silent data corruption, or wrong results (zero style/convention noise).
+
+### Runtime correctness rules (`recommended` default; core subset in `minimal`)
+
+| id | Default | Presets | Runtime bug prevented |
+| --- | --- | --- | --- |
+| `string-equality` | error | minimal, recommended | `String` compared with `==`/`!=` |
+| `boxed-number-equality` | error | minimal, recommended | Boxed numbers (`Integer`/`Long`/etc.) compared with `==`/`!=` |
+| `self-comparison` | error | minimal, recommended | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` |
+| `bigdecimal-double-constructor` | error | minimal, recommended | `new BigDecimal(double)` floating-point precision loss |
+| `bigdecimal-equals` | error | recommended | `BigDecimal.equals()` compares scale (`1.0 != 1.00`) |
+| `empty-catch` | error | minimal, recommended | Empty catch blocks silently swallowing exceptions |
+| `return-in-finally` | error | minimal, recommended | `return`/`throw` inside `finally` discarding `try`/`catch` exceptions |
+| `switch-fallthrough` | error | recommended | Missing `break`/`return`/`throw` falling into the next `case` |
+| `collection-remove-in-foreach` | error | minimal, recommended | Mutating a collection inside its own `for-each` loop (`ConcurrentModificationException`) |
+| `equals-without-hashcode` | error | recommended | Overriding `equals()` without `hashCode()` (or vice versa) |
+| `inverted-null-check` | error | minimal, recommended | `x == null && x.foo()` or `x != null \|\| x.foo()` (`NullPointerException`) |
+| `private-spring-aop` | error | minimal, recommended | `@Transactional`/`@Async`/`@Cacheable` on `private`/`static`/`final` methods |
+| `mutable-static-field` | warning | recommended | Non-final static mutable collection shared across threads |
+| `java-version-feature` | error | minimal, recommended | Java 9–17 syntax/APIs newer than target `java_version` |
+
+### Opt-in style / convention / security rules (`all` preset or `lint.enable`)
 
 | id | Category | Default | Options | Detects |
 | --- | --- | --- | --- | --- |
-| `system-out-print` | convention | warning | — | `System.out.*` / `System.err.*` print calls |
-| `transactional-annotation` | convention | warning | — | `@Transactional` (simple or qualified name) |
-| `boxed-number-equality` | correctness | error | `types` (array, default all 8 wrappers) | `==` / `!=` on boxed numbers |
-| `empty-catch` | correctness | error | — | Catch blocks with no statements |
-| `print-stack-trace` | convention | warning | — | `Throwable.printStackTrace()` calls |
 | `hardcoded-credential` | security | error | — | String literal assigned to password/secret/token names |
-| `line-too-long` | style | warning | `max` (integer, default 120) | Lines over the limit |
-| `switch-without-default` | correctness | warning | — | Switch block without a `default` branch |
-| `switch-fallthrough` | correctness | warning | — | Case that may fall through (aware of `if/else`, blocks, `try/catch/finally`) |
-| `mutable-static-field` | correctness | warning | — | Non-final static collection field |
+| `switch-without-default` | convention | warning | — | Switch block without a `default` branch |
+| `system-out-print` | convention | warning | — | `System.out.*` / `System.err.*` print calls |
+| `transactional-annotation` | convention | warning | — | `@Transactional` usage for boundary review |
+| `print-stack-trace` | convention | warning | — | `Throwable.printStackTrace()` calls |
+| `line-too-long` | style | warning | `max` (default 120) | Lines over the limit |
 | `todo-comment` | style | warning | — | TODO/FIXME comments |
-
-## Default best-practice pack (out of the box)
-
-When a project has **no** `.javalint/config.toml`, javalint additionally loads
-a shipped rule pack aimed at mistakes frequently made in AI-generated Java code.
-`javalint --init` materialises it as `.javalint/rules/custom/best-practices.toml`.
-
-| Rule id | Severity | What it prevents |
-| --- | --- | --- |
-| `default-string-equality` | error | `String` compared with `==` / `!=` |
-| `default-private-transactional` | error | `@Transactional` on `private` methods (ignored by Spring AOP) |
-| `default-deprecated-boxed-constructor` | warning | `new String(...)`, `new Integer(...)`, other boxed constructors |
-| `default-weak-random` | warning | `new Random()` in production code (tests excluded) |
-| `default-generic-exception` | warning | `new Exception(...)` / `new RuntimeException(...)` (tests excluded) |
-| `default-thread-sleep` | warning | `Thread.sleep(...)` in production code (tests excluded) |
-| `default-sql-concat` | warning | SQL assembled with `+` instead of bind parameters |
-| `default-todo-comment` | warning | TODO/FIXME comments left behind |
 
 ## Project-defined rules
 
-All project rules live in `.javalint/rules/custom/*.toml`. Every `[[rule]]`
-supports these common fields:
+Project rules live in `javalint.toml` in the project root (as `[[rule]]` blocks),
+in any directory configured via `lint.rules_dir` (`*.toml`), or in a standalone
+`-c <file>` config. Every `[[rule]]` supports these common fields:
 
 | Field | Required | Description |
 | --- | --- | --- |
@@ -51,6 +50,7 @@ supports these common fields:
 | `fix` | no | Remediation hint shown in text, compact (`\| fix: ...`), and JSON output |
 | `paths` | no | Glob list of files to include (default: all files) |
 | `exclude` | no | Glob list of files to skip (e.g. `["**/test/**", "**/*Test.java"]`) |
+| `min_java` / `max_java` | no | Optional Java major version bounds (e.g. `min_java = 16`, `max_java = 8`) |
 
 Invalid kinds, globs, regexes, patterns, queries, or scripts are tool errors (exit `2`).
 
@@ -139,7 +139,7 @@ cap, and no text truncation**:
 
 ## Testing custom rules (`javalint test`)
 
-Place `.test.java` fixtures under `.javalint/rules/custom/` (or pass explicit paths to `javalint test`):
+Place `.test.java` fixtures in your `rules_dir` (or pass explicit paths to `javalint test`):
 
 ```java
 // rule: no-string-equality

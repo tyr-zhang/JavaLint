@@ -575,6 +575,7 @@ mod tests {
             root: parsed.tree.root_node(),
             settings: &settings,
             symbols: &symbols,
+            java_version: None,
         };
         let params: toml::Value = toml::from_str(
             "target = 'method'\nhas_annotation = ['Transactional']\nmodifiers = ['private']\n",
@@ -614,6 +615,7 @@ mod tests {
             root: parsed.tree.root_node(),
             settings: &settings,
             symbols: &symbols,
+            java_version: None,
         };
         let params: toml::Value = toml::from_str(
             "target = 'call'\nreceiver = 'RestTemplate'\nin_annotation = ['Transactional']\n",

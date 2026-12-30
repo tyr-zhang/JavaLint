@@ -488,6 +488,7 @@ mod tests {
             root: parsed.tree.root_node(),
             settings: &settings,
             symbols: &symbols,
+            java_version: None,
         };
         let where_clause = HashMap::from([
             ("A_type".into(), toml::Value::String("String".into())),
@@ -524,6 +525,7 @@ mod tests {
             root: parsed.tree.root_node(),
             settings: &settings,
             symbols: &symbols,
+            java_version: None,
         };
         let rule = PatternRule::new(vec!["Thread.sleep($...)".into()], HashMap::new()).unwrap();
         let mut out = Vec::new();
@@ -543,6 +545,7 @@ mod tests {
             root: parsed.tree.root_node(),
             settings: &settings,
             symbols: &symbols,
+            java_version: None,
         };
         let rule = PatternRule::new(vec!["$X == $X".into()], HashMap::new()).unwrap();
         let mut out = Vec::new();

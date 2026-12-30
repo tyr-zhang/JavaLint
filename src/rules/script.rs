@@ -418,6 +418,7 @@ mod tests {
             root: parsed.tree.root_node(),
             settings,
             symbols,
+            java_version: None,
         }
     }
 

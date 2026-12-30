@@ -4,4 +4,3 @@ encoding = "UTF-8"
 
 [lint]
 preset = "recommended"
-rules_dir = "rules"

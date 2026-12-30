@@ -27,15 +27,21 @@ pub struct TestSummary {
 pub fn run(
     paths: &[PathBuf],
     root: &Path,
+    rules_dir: Option<&Path>,
     active: &[ActiveRule],
+    java_version: Option<u8>,
     allow_ignore_errors: bool,
 ) -> Result<TestSummary> {
     let targets = if paths.is_empty() {
-        let default_dir = root.join(".javalint").join("rules");
-        if default_dir.is_dir() {
-            vec![default_dir]
+        if let Some(dir) = rules_dir.filter(|d| d.is_dir()) {
+            vec![dir.to_path_buf()]
         } else {
-            vec![root.to_path_buf()]
+            let legacy_dir = root.join(".javalint").join("rules");
+            if legacy_dir.is_dir() {
+                vec![legacy_dir]
+            } else {
+                vec![root.to_path_buf()]
+            }
         }
     } else {
         paths.to_vec()
@@ -67,6 +73,7 @@ pub fn run(
             &source,
             &parsed,
             &symbols,
+            java_version,
             &mut diagnostics,
         );
         diagnostics.retain(|d| !suppressions.is_suppressed(d, allow_ignore_errors));
