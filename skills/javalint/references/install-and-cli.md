@@ -44,8 +44,10 @@ javalint --compile <paths>          # Also run javac in a temp dir (requires JDK
 javalint --no-compile <paths>       # Force parser-only lint even if config enables compile
 javalint -c <file> <paths>          # Run with an explicit standalone config file
 javalint --java-version 8 <paths>   # Override target Java version (auto-detected from pom.xml/build.gradle)
-javalint --init [dir]               # Scaffold `.javalint/` in the project root (`--force` to overwrite)
-javalint rules                      # List active default and custom rules
+javalint --ignore-tests <paths>     # Skip test files (`src/test/**`, `*Test.java`, `*Tests.java`, `*IT.java`)
+javalint --exclude <glob> <paths>   # Exclude files matching glob (repeatable)
+javalint --init [dir]               # Scaffold `.javalint/` (config.toml, rules/builtin.toml, rules/custom.toml)
+javalint rules                      # List all built-in rules and active custom rules
 javalint test [paths...]            # Run rule unit tests annotated with `// expect:`
 javalint ast <file.java>            # Print tree-sitter-java AST for rule authoring
 ```
@@ -58,16 +60,19 @@ Exit codes: `0` clean, `1` lint/compile findings, `2` configuration or tool erro
 
 ```toml
 [lint]
-preset = "recommended"              # minimal | recommended | all
-default_rules = true                # Built-in best-practice pack (set false to disable)
-disable = []                        # Disable any default rule by ID
-# rules_dir = "rules"               # Optional directory for extra `*.toml` rule files
-# allow_ignore_errors = false       # Set true to allow suppressing severity = "error"
+rule_files = [
+  "rules/builtin.toml",       # all 27 built-in rules explicitly configured
+  "rules/custom.toml",        # custom [[rule]] definitions
+]
+# ignore_tests = false        # Skip test files
+# exclude = ["**/generated/**"]
+# allow_ignore_errors = false # Set true to allow suppressing severity = "error"
 
+# Disable/retune a built-in rule (all 27 are enabled by default):
 [rules."line-too-long"]
-options = { max = 120 }
+severity = "off"              # or enabled = false; options = { max = 120 }
 
-# Optional: write [[rule]] directly inside javalint.toml
+# Optional: write [[rule]] directly inside config.toml
 # [[rule]]
 # id = "no-thread-sleep"
 # kind = "pattern"
@@ -75,6 +80,8 @@ options = { max = 120 }
 # severity = "warning"
 # message = "Avoid Thread.sleep()."
 ```
+
+Adding another rule file requires adding its path to `rule_files`; files are not auto-discovered. Paths are relative to the config file's directory.
 
 ## Inline Suppressions
 

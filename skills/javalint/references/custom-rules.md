@@ -1,6 +1,6 @@
 # Authoring and Testing Custom Rules
 
-Project-local rules live in `.javalint/rules/*.toml`, inline as `[[rule]]` inside `.javalint/config.toml`, or in any standalone `-c <file>` config. Run `javalint --init` if `.javalint/` does not exist, and `javalint rules` to check existing rule IDs.
+Project-local rules live in rule files declared in `[lint] rule_files` of `.javalint/config.toml` (default: `.javalint/rules/builtin.toml` for built-in rule settings and `.javalint/rules/custom.toml` for `[[rule]]` definitions), or inline as `[[rule]]` inside the config / any `-c <file>` config. Run `javalint --init` if `.javalint/` does not exist, and `javalint rules` to check existing rule IDs. Adding a new rule file requires adding its path to `rule_files`; files are not auto-discovered.
 
 ## Common Rule Fields
 
@@ -61,7 +61,7 @@ Supported filters (all AND): `name`/`names`, `name_pattern`/`not_name_pattern`, 
 
 ## 4. Testing Custom Rules (`javalint test`)
 
-Add a `.test.java` file in your `rules_dir` (or pass its path to `javalint test`) with `// rule: <id>` and `// expect: <id>` comments:
+Add a `.test.java` file in the directory of a declared rule file (or pass its path to `javalint test`) with `// rule: <id>` and `// expect: <id>` comments:
 
 ```java
 // rule: no-string-equality

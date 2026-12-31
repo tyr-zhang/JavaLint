@@ -1,4 +1,6 @@
 [lint]
-preset = "minimal"
-disable = ["string-equality", "private-spring-aop", "self-comparison"]
+rule_files = [
+  "rules/builtin.toml",
+  "rules/team-rules.toml",
+]
 allow_ignore_errors = false

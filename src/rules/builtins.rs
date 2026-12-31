@@ -7,7 +7,7 @@ use crate::diagnostic::Diagnostic;
 use crate::rules::each_node;
 use crate::source::{child_of_kind, invoked_name, node_text, simple_name};
 
-use super::{templates, CheckCtx};
+use super::{definite, templates, CheckCtx};
 
 pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     match id {
@@ -24,16 +24,24 @@ pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
         "self-comparison" => self_comparison(ctx, out),
         "bigdecimal-double-constructor" => bigdecimal_double_constructor(ctx, out),
         "bigdecimal-equals" => bigdecimal_equals(ctx, out),
+        "bigdecimal-ignored-result" => definite::bigdecimal_ignored_result(ctx, out),
+        "bigdecimal-divide-without-rounding" => {
+            definite::bigdecimal_divide_without_rounding(ctx, out)
+        }
+        "division-by-zero" => definite::division_by_zero(ctx, out),
+        "integer-overflow" => definite::integer_overflow(ctx, out),
         "empty-catch" => empty_catch(ctx, out),
         "return-in-finally" => return_in_finally(ctx, out),
+        "exception-lost" => definite::exception_lost(ctx, out),
         "switch-fallthrough" => switch_fallthrough(ctx, out),
         "collection-remove-in-foreach" => collection_remove_in_foreach(ctx, out),
         "equals-without-hashcode" => equals_without_hashcode(ctx, out),
         "inverted-null-check" => inverted_null_check(ctx, out),
+        "nullable-unboxing" => definite::nullable_unboxing(ctx, out),
         "private-spring-aop" => private_spring_aop(ctx, out),
         "mutable-static-field" => mutable_static_field(ctx, out),
         "java-version-feature" => java_version_feature(ctx, out),
-        // Optional style/convention/security rules (`preset = "all"` or `lint.enable`)
+        // Style / convention / security rules (enabled by default; disable in rule_files)
         "system-out-print" => system_out_print(ctx, out),
         "transactional-annotation" => transactional_annotation(ctx, out),
         "print-stack-trace" => print_stack_trace(ctx, out),
@@ -70,27 +78,83 @@ fn string_equality(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     );
 }
 
-fn normalize_ws(text: &str) -> String {
+pub(super) fn normalize_ws(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn expr_type_at(node: Node<'_>, ctx: &CheckCtx<'_>) -> Option<String> {
+const BIGDECIMAL_VALUE_OPS: &[&str] = &[
+    "add",
+    "subtract",
+    "multiply",
+    "divide",
+    "divideToIntegralValue",
+    "remainder",
+    "pow",
+    "abs",
+    "negate",
+    "plus",
+    "minus",
+    "max",
+    "min",
+    "movePointLeft",
+    "movePointRight",
+    "scaleByPowerOfTen",
+    "setScale",
+    "stripTrailingZeros",
+    "round",
+    "ulp",
+    "sqrt",
+];
+
+pub(super) fn expr_type_at(node: Node<'_>, ctx: &CheckCtx<'_>) -> Option<String> {
+    let text = &ctx.source.text;
     match node.kind() {
         "identifier" => ctx
             .symbols
-            .type_of_at(node_text(node, &ctx.source.text), node.start_byte())
+            .type_of_at(node_text(node, text), node.start_byte())
             .map(str::to_string),
         "field_access" => {
             let field = node.child_by_field_name("field")?;
+            let field_name = node_text(field, text);
+            if node
+                .child_by_field_name("object")
+                .is_some_and(|obj| simple_name(node_text(obj, text)) == "BigDecimal")
+                && matches!(field_name, "ZERO" | "ONE" | "TEN")
+            {
+                return Some("BigDecimal".into());
+            }
             ctx.symbols
-                .type_of_at(node_text(field, &ctx.source.text), node.start_byte())
+                .type_of_at(field_name, node.start_byte())
                 .map(str::to_string)
         }
         "object_creation_expression" => {
             let ty = node.child_by_field_name("type")?;
-            Some(simple_name(node_text(ty, &ctx.source.text).trim()).to_string())
+            Some(simple_name(node_text(ty, text).trim()).to_string())
         }
-        _ => None,
+        "method_invocation" => {
+            if let (Some(obj), Some(name)) = (
+                node.child_by_field_name("object"),
+                node.child_by_field_name("name"),
+            ) {
+                let method = node_text(name, text);
+                if let Some(owner) = expr_type_at(obj, ctx) {
+                    if simple_name(&owner) == "BigDecimal" && BIGDECIMAL_VALUE_OPS.contains(&method)
+                    {
+                        return Some("BigDecimal".into());
+                    }
+                }
+            }
+            ctx.symbols.expr_type(node, text)
+        }
+        "parenthesized_expression" => {
+            let mut cursor = node.walk();
+            let inner = node.children(&mut cursor).find(|c| c.is_named())?;
+            expr_type_at(inner, ctx)
+        }
+        "cast_expression" => node.child_by_field_name("type").map(|ty| {
+            simple_name(node_text(ty, text).split('<').next().unwrap_or("").trim()).to_string()
+        }),
+        _ => ctx.symbols.expr_type(node, text),
     }
 }
 
@@ -307,7 +371,10 @@ fn return_in_finally(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     });
 }
 
-fn walk_skipping_nested_scopes<'tree>(node: Node<'tree>, visit: &mut impl FnMut(Node<'tree>)) {
+pub(super) fn walk_skipping_nested_scopes<'tree>(
+    node: Node<'tree>,
+    visit: &mut impl FnMut(Node<'tree>),
+) {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if matches!(
@@ -955,7 +1022,19 @@ fn java_version_feature(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     // Java 14+: switch expressions and arrow switch rules (`case ... -> ...`)
     if target < 14 {
         each_node(ctx.root, "switch_expression", &mut |node| {
-            let parent_is_stmt = node.parent().is_some_and(|p| p.kind() == "block");
+            let parent_is_stmt = node.parent().is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    "block"
+                        | "switch_block_statement_group"
+                        | "if_statement"
+                        | "for_statement"
+                        | "enhanced_for_statement"
+                        | "while_statement"
+                        | "do_statement"
+                        | "labeled_statement"
+                )
+            });
             let has_arrow = has_descendant_kind(node, "switch_rule");
             if !parent_is_stmt || has_arrow {
                 ctx.report_with_fix(

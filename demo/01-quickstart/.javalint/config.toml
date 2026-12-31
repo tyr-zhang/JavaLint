@@ -1,20 +1,32 @@
 # .javalint/config.toml — project configuration
-# Default rules are enabled automatically. Add custom rules below (`[[rule]]`),
-# or create any `*.toml` file under `.javalint/rules/`.
+# Rule files are declared explicitly in [lint] rule_files (relative to this file's directory).
+# Adding a new rule file requires adding its path to rule_files; files are not auto-discovered.
 
 # Optional: target Java version (8 | 11 | 17 | 21; auto-detected from pom.xml / build.gradle if omitted)
 # java_version = 17
 
 [lint]
-preset = "recommended"        # minimal | recommended | all
-default_rules = true          # built-in Java best-practice pack
-disable = []                  # disable any default rule by id
+rule_files = [
+  "rules/builtin.toml",   # built-in rule overrides (enabled / severity / options)
+  "rules/custom.toml",    # custom [[rule]] definitions
+]
+ignore_tests = false      # set true (or pass `--ignore-tests`) to skip test files
+# exclude = ["**/generated/**"]
 allow_ignore_errors = false   # block `// javalint:ignore` on error rules
 
-# Optional: override default rule severity or options
+# Optional: override a built-in or custom rule directly here (supplement to rule_files)
 # [rules."line-too-long"]
 # severity = "warning"
 # options = { max = 120 }
+
+# Optional: inline custom rules (`[[rule]]`) as a supplement to declared rule files
+# [[rule]]
+# id = "no-legacy-date"
+# kind = "java"
+# target = "import"
+# import_pattern = '^java\.util\.Date$'
+# severity = "warning"
+# message = "Use java.time instead of java.util.Date."
 
 # Optional: enable javac compilation check (or pass `--compile` on CLI)
 # [compile]

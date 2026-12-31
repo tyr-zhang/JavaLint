@@ -21,8 +21,9 @@ check needs full type information, it belongs in another tool.
 
 ## Adding a custom rule in your own project
 
-No code change is needed. Add `.javalint/rules/custom/<name>.toml` with
-`[[rule]]` entries. Set `kind` to `regex`, `ast`, `script`, or a template name;
+No code change is needed. Add `[[rule]]` entries to a declared rule file such as
+`.javalint/rules/custom.toml` (listed in `[lint] rule_files` of `.javalint/config.toml`),
+or inline in the config. Set `kind` to `regex`, `ast`, `script`, or a template name;
 see [docs/rules.md](docs/rules.md) for every parameter. AST rules use tree-sitter
 queries and `where` predicates backed by `src/symbols.rs`; script rules are
 sandboxed Lua in `src/rules/script.rs`. An invalid rule is a configuration

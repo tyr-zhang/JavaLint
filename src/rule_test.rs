@@ -27,21 +27,21 @@ pub struct TestSummary {
 pub fn run(
     paths: &[PathBuf],
     root: &Path,
-    rules_dir: Option<&Path>,
+    rule_file_dirs: &[PathBuf],
     active: &[ActiveRule],
     java_version: Option<u8>,
     allow_ignore_errors: bool,
 ) -> Result<TestSummary> {
     let targets = if paths.is_empty() {
-        if let Some(dir) = rules_dir.filter(|d| d.is_dir()) {
-            vec![dir.to_path_buf()]
+        let dirs: Vec<PathBuf> = rule_file_dirs
+            .iter()
+            .filter(|dir| dir.is_dir())
+            .cloned()
+            .collect();
+        if dirs.is_empty() {
+            vec![root.to_path_buf()]
         } else {
-            let legacy_dir = root.join(".javalint").join("rules");
-            if legacy_dir.is_dir() {
-                vec![legacy_dir]
-            } else {
-                vec![root.to_path_buf()]
-            }
+            dirs
         }
     } else {
         paths.to_vec()

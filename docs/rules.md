@@ -2,44 +2,41 @@
 
 ## Built-in rules
 
-By default (`preset = "recommended"`), `javalint` only enables **runtime-correctness rules** — genuine bugs that cause crashes, silent data corruption, or wrong results (zero style/convention noise).
+All **27 built-in rules** are enabled by default — there are no presets or strategies. Disable or retune any of them via `[rules."<id>"]` in a declared rule file (`.javalint/rules/builtin.toml` by default) or inline in the config file. See [configuration.md](configuration.md) for details.
 
-### Runtime correctness rules (`recommended` default; core subset in `minimal`)
-
-| id | Default | Presets | Runtime bug prevented |
+| id | Default | Category | What it catches |
 | --- | --- | --- | --- |
-| `string-equality` | error | minimal, recommended | `String` compared with `==`/`!=` |
-| `boxed-number-equality` | error | minimal, recommended | Boxed numbers (`Integer`/`Long`/etc.) compared with `==`/`!=` |
-| `self-comparison` | error | minimal, recommended | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` |
-| `bigdecimal-double-constructor` | error | minimal, recommended | `new BigDecimal(double)` floating-point precision loss |
-| `bigdecimal-equals` | error | recommended | `BigDecimal.equals()` compares scale (`1.0 != 1.00`) |
-| `empty-catch` | error | minimal, recommended | Empty catch blocks silently swallowing exceptions |
-| `return-in-finally` | error | minimal, recommended | `return`/`throw` inside `finally` discarding `try`/`catch` exceptions |
-| `switch-fallthrough` | error | recommended | Missing `break`/`return`/`throw` falling into the next `case` |
-| `collection-remove-in-foreach` | error | minimal, recommended | Mutating a collection inside its own `for-each` loop (`ConcurrentModificationException`) |
-| `equals-without-hashcode` | error | recommended | Overriding `equals()` without `hashCode()` (or vice versa) |
-| `inverted-null-check` | error | minimal, recommended | `x == null && x.foo()` or `x != null \|\| x.foo()` (`NullPointerException`) |
-| `private-spring-aop` | error | minimal, recommended | `@Transactional`/`@Async`/`@Cacheable` on `private`/`static`/`final` methods |
-| `mutable-static-field` | warning | recommended | Non-final static mutable collection shared across threads |
-| `java-version-feature` | error | minimal, recommended | Java 9–17 syntax/APIs newer than target `java_version` |
-
-### Opt-in style / convention / security rules (`all` preset or `lint.enable`)
-
-| id | Category | Default | Options | Detects |
-| --- | --- | --- | --- | --- |
-| `hardcoded-credential` | security | error | — | String literal assigned to password/secret/token names |
-| `switch-without-default` | convention | warning | — | Switch block without a `default` branch |
-| `system-out-print` | convention | warning | — | `System.out.*` / `System.err.*` print calls |
-| `transactional-annotation` | convention | warning | — | `@Transactional` usage for boundary review |
-| `print-stack-trace` | convention | warning | — | `Throwable.printStackTrace()` calls |
-| `line-too-long` | style | warning | `max` (default 120) | Lines over the limit |
-| `todo-comment` | style | warning | — | TODO/FIXME comments |
+| `string-equality` | error | correctness | `String` compared with `==`/`!=` |
+| `boxed-number-equality` | error | correctness | Boxed numbers (`Integer`/`Long`/etc.) compared with `==`/`!=` |
+| `self-comparison` | error | correctness | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` |
+| `bigdecimal-double-constructor` | error | correctness | `new BigDecimal(double)` floating-point precision loss |
+| `bigdecimal-equals` | error | correctness | `BigDecimal.equals()` compares scale (`1.0 != 1.00`) |
+| `bigdecimal-ignored-result` | error | correctness | Discarded result of an immutable `BigDecimal` operation (e.g. `a.add(b);`) |
+| `bigdecimal-divide-without-rounding` | error | correctness | Exact `BigDecimal.divide()` on constants with a proven non-terminating quotient |
+| `division-by-zero` | error | correctness | Statically proven zero divisor in integer `/`, `%`, or `BigDecimal.divide()` |
+| `integer-overflow` | error | correctness | Statically proven `int`/`long` arithmetic overflow via local constant propagation |
+| `empty-catch` | error | correctness | Empty catch blocks silently swallowing exceptions |
+| `return-in-finally` | error | correctness | `return`/`throw` inside `finally` discarding `try`/`catch` exceptions |
+| `exception-lost` | error | correctness | `throw new ...Exception(...)` inside `catch` without passing the caught cause |
+| `switch-fallthrough` | error | correctness | Missing `break`/`return`/`throw` falling into the next `case` |
+| `collection-remove-in-foreach` | error | correctness | Mutating a collection inside its own `for-each` loop (`ConcurrentModificationException`) |
+| `equals-without-hashcode` | error | correctness | Overriding `equals()` without `hashCode()` (or vice versa) |
+| `inverted-null-check` | error | correctness | `x == null && x.foo()` or `x != null \|\| x.foo()` (`NullPointerException`) |
+| `nullable-unboxing` | error | correctness | Unboxing a wrapper proven `null` or annotated `@Nullable` (`NullPointerException`) |
+| `private-spring-aop` | error | correctness | `@Transactional`/`@Async`/`@Cacheable` on `private`/`static`/`final` methods |
+| `mutable-static-field` | warning | correctness | Non-final static mutable collection shared across threads |
+| `java-version-feature` | error | compatibility | Java 9–17 syntax/APIs newer than target `java_version` |
+| `hardcoded-credential` | error | security | String literal assigned to password/secret/token names |
+| `switch-without-default` | warning | convention | Switch block without a `default` branch |
+| `system-out-print` | warning | convention | `System.out.*` / `System.err.*` print calls |
+| `transactional-annotation` | warning | convention | `@Transactional` usage for boundary review |
+| `print-stack-trace` | warning | convention | `Throwable.printStackTrace()` calls |
+| `line-too-long` | warning | style | Lines over the limit (`max`, default 120) |
+| `todo-comment` | warning | style | TODO/FIXME comments |
 
 ## Project-defined rules
 
-Project rules live in `javalint.toml` in the project root (as `[[rule]]` blocks),
-in any directory configured via `lint.rules_dir` (`*.toml`), or in a standalone
-`-c <file>` config. Every `[[rule]]` supports these common fields:
+Project rules live in rule files declared in `[lint] rule_files` of `.javalint/config.toml` (default: `rules/builtin.toml` and `rules/custom.toml`), or inline as `[[rule]]` in the config file / any `-c <file>` config. Declared files may contain both `[rules.*]` overrides for built-ins and `[[rule]]` custom rules. Adding a new rule file requires adding its path to `rule_files` — files are not auto-discovered. Every `[[rule]]` supports these common fields:
 
 | Field | Required | Description |
 | --- | --- | --- |
@@ -139,7 +136,7 @@ cap, and no text truncation**:
 
 ## Testing custom rules (`javalint test`)
 
-Place `.test.java` fixtures in your `rules_dir` (or pass explicit paths to `javalint test`):
+Place `.test.java` fixtures in the directories of your declared `rule_files` (or pass explicit paths to `javalint test`):
 
 ```java
 // rule: no-string-equality

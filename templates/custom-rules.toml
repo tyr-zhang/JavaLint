@@ -1,5 +1,6 @@
-# Custom project rules — add `[[rule]]` entries here, or create any new `*.toml`
-# file in `.javalint/rules/` (all `.toml` files in this directory are loaded automatically).
+# Custom project rules — declare `[[rule]]` entries here.
+# This file is loaded because it is listed in `[lint] rule_files` of config.toml.
+# To add another rule file, create it and add its path to `rule_files`.
 #
 # Example 1: Java code pattern matching (`kind = "pattern"`)
 # [[rule]]

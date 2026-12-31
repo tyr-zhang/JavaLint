@@ -7,8 +7,8 @@ classpath = []
 ignore_missing_dependencies = false
 
 [lint]
-preset = "recommended"
-rules_dir = "rules"
-enable = []
-disable = []
+rule_files = [
+  "rules/builtin.toml",
+  "rules/custom.toml",
+]
 allow_ignore_errors = false

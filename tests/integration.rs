@@ -90,7 +90,6 @@ fn compile_phase_reports_syntax_errors() {
 fn lint_phase_reports_requested_conventions() {
     let project = Project::new();
     project.write("src/Demo.java", CONVENTIONS);
-    project.write(".javalint/config.toml", "[lint]\npreset = \"all\"\n");
     let output = project.run(&[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1));
@@ -110,7 +109,7 @@ fn config_disables_rules_and_overrides_severity() {
     project.write("src/Demo.java", CONVENTIONS);
     project.write(
         ".javalint/config.toml",
-        "[compile]\nenabled = true\n\n[lint]\npreset = \"all\"\ndisable = [\"system-out-print\", \"boxed-number-equality\"]\n",
+        "[compile]\nenabled = true\n\n[lint]\nrule_files = [\"rules/builtin.toml\"]\n\n[rules.\"system-out-print\"]\nenabled = false\n\n[rules.\"boxed-number-equality\"]\nenabled = false\n",
     );
     project.write(
         ".javalint/rules/builtin.toml",
@@ -126,11 +125,15 @@ fn config_disables_rules_and_overrides_severity() {
 }
 
 #[test]
-fn custom_rules_directory_is_applied_and_json_is_valid() {
+fn declared_custom_rule_file_is_applied_and_json_is_valid() {
     let project = Project::new();
     project.write("src/Demo.java", "class Demo { /* TODO: clean up */ }\n");
     project.write(
-        ".javalint/rules/custom/no-todo.toml",
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/no-todo.toml\"]\n",
+    );
+    project.write(
+        ".javalint/rules/no-todo.toml",
         "[[rule]]\nid = \"no-todo\"\nseverity = \"warning\"\npattern = \"TODO\"\nmessage = \"Remove TODO comments.\"\n",
     );
     let stdout = project.stdout(&["--format", "json"]);
@@ -149,7 +152,11 @@ fn custom_rules_directory_is_applied_and_json_is_valid() {
 fn init_scaffolds_rules_directory_without_clobbering() {
     let project = Project::new();
     assert!(project.run(&["--init"]).status.success());
-    for file in [".javalint/config.toml", ".javalint/rules/custom.toml"] {
+    for file in [
+        ".javalint/config.toml",
+        ".javalint/rules/builtin.toml",
+        ".javalint/rules/custom.toml",
+    ] {
         assert!(project.root.join(file).is_file(), "missing {file}");
     }
 
@@ -167,6 +174,8 @@ fn init_scaffolds_rules_directory_without_clobbering() {
         .status
         .success());
     assert!(sub.join(".javalint/config.toml").is_file());
+    assert!(sub.join(".javalint/rules/builtin.toml").is_file());
+    assert!(sub.join(".javalint/rules/custom.toml").is_file());
     project.write("subproj/.javalint/config.toml", "# custom\n");
     assert!(project
         .run(&["--init", "--force", sub.to_str().unwrap()])
@@ -253,10 +262,10 @@ fn ast_rule_with_type_predicate_matches_integer_equality() {
     project.write("src/Demo.java", BOXED_FIXTURE);
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\ndisable = [\"boxed-number-equality\"]\n",
+        "[lint]\nrule_files = [\"rules/ast.toml\"]\n\n[rules.\"boxed-number-equality\"]\nenabled = false\n",
     );
     project.write(
-        ".javalint/rules/custom/ast.toml",
+        ".javalint/rules/ast.toml",
         r#"
 [[rule]]
 id = "integer-eq-one"
@@ -284,7 +293,11 @@ fn script_rules_support_inline_and_script_path() {
         "class Demo { void f() { System.out.println(1); // TODO clean\n } }\n",
     );
     project.write(
-        ".javalint/rules/custom/scripts.toml",
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/scripts.toml\"]\n",
+    );
+    project.write(
+        ".javalint/rules/scripts.toml",
         r#"
 [[rule]]
 id = "script-inline"
@@ -306,7 +319,7 @@ script_path = "scripts/todo.lua"
 "#,
     );
     project.write(
-        ".javalint/rules/custom/scripts/todo.lua",
+        ".javalint/rules/scripts/todo.lua",
         "function check(ctx)\n  for _, n in ipairs(ctx:all('line_comment')) do\n    if string.find(n.text, 'TODO', 1, true) then ctx:report(n, nil) end\n  end\nend\n",
     );
     let stdout = project.stdout(&[]);
@@ -330,10 +343,10 @@ fn parameterised_templates_are_configurable() {
     );
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\ndisable = [\"boxed-number-equality\"]\n",
+        "[lint]\nrule_files = [\"rules/templates.toml\"]\n\n[rules.\"boxed-number-equality\"]\nenabled = false\n",
     );
     project.write(
-        ".javalint/rules/custom/templates.toml",
+        ".javalint/rules/templates.toml",
         r#"
 [[rule]]
 id = "no-thread-sleep"
@@ -371,7 +384,11 @@ fn broken_script_is_diagnosed_without_failing_the_run() {
     let project = Project::new();
     project.write("src/Demo.java", "class Demo {}\n");
     project.write(
-        ".javalint/rules/custom/broken.toml",
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/broken.toml\"]\n",
+    );
+    project.write(
+        ".javalint/rules/broken.toml",
         "[[rule]]\nid = 'broken-script'\nkind = 'script'\nmessage = 'x'\nscript = 'function check(ctx) error(\"boom\") end'\n",
     );
     let output = project.run(&[]);
@@ -384,7 +401,11 @@ fn unknown_rule_kind_is_a_tool_error() {
     let project = Project::new();
     project.write("src/Demo.java", "class Demo {}\n");
     project.write(
-        ".javalint/rules/custom/bad.toml",
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/bad.toml\"]\n",
+    );
+    project.write(
+        ".javalint/rules/bad.toml",
         "[[rule]]\nid = 'bad'\nkind = 'magic'\nmessage = 'x'\n",
     );
     let output = project.run(&[]);
@@ -403,12 +424,13 @@ const AI_STYLE_FIXTURE: &str = concat!(
     "    if (count == 1) { return; }\n",
     "    Thread.sleep(1);\n",
     "    String sql = \"SELECT * FROM users WHERE name='\" + name + \"'\";\n",
+    "    System.out.println(sql); // TODO: remove debug output\n",
     "  }\n",
     "}\n",
 );
 
 #[test]
-fn default_runtime_correctness_rules_are_active_without_style_noise() {
+fn all_builtin_rules_are_active_by_default() {
     let project = Project::new();
     project.write("src/AiCode.java", AI_STYLE_FIXTURE);
     let stdout = project.stdout(&[]);
@@ -416,31 +438,21 @@ fn default_runtime_correctness_rules_are_active_without_style_noise() {
         "string-equality",
         "boxed-number-equality",
         "mutable-static-field",
+        "system-out-print",
+        "todo-comment",
     ] {
         assert!(stdout.contains(rule), "missing {rule}: {stdout}");
     }
-    // Style/convention noise must NOT fire in default `recommended` preset.
-    for noise in [
-        "system-out-print",
-        "line-too-long",
-        "todo-comment",
-        "transactional-annotation",
-        "default-",
-    ] {
-        assert!(
-            !stdout.contains(noise),
-            "unexpected noise {noise}: {stdout}"
-        );
-    }
+    assert!(!stdout.contains("default-"), "{stdout}");
 }
 
 #[test]
-fn default_rules_can_be_disabled_in_config() {
+fn builtin_rules_can_be_disabled_in_config() {
     let project = Project::new();
     project.write("src/AiCode.java", AI_STYLE_FIXTURE);
     project.write(
         "javalint.toml",
-        "[lint]\npreset = \"recommended\"\ndisable = [\"string-equality\"]\n",
+        "[rules.\"string-equality\"]\nenabled = false\n",
     );
     let stdout = project.stdout(&[]);
     assert!(!stdout.contains("string-equality"), "{stdout}");
@@ -452,11 +464,12 @@ fn init_keeps_default_rules_active_and_individually_disableable() {
     let project = Project::new();
     assert!(project.run(&["--init"]).status.success());
     assert!(project.root.join(".javalint/config.toml").is_file());
+    assert!(project.root.join(".javalint/rules/builtin.toml").is_file());
     assert!(project.root.join(".javalint/rules/custom.toml").is_file());
     project.write("src/AiCode.java", AI_STYLE_FIXTURE);
     project.write(
-        ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\ndisable = [\"mutable-static-field\"]\n",
+        ".javalint/rules/builtin.toml",
+        "[rules.\"mutable-static-field\"]\nenabled = false\n",
     );
     let stdout = project.stdout(&[]);
     assert!(!stdout.contains("mutable-static-field"), "{stdout}");
@@ -483,15 +496,14 @@ fn builtin_ai_safety_rules_cover_switch_and_static_state() {
             "}\n",
         ),
     );
-    project.write(
-        ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\n",
-    );
     let stdout = project.stdout(&[]);
-    for rule in ["mutable-static-field", "switch-fallthrough"] {
+    for rule in [
+        "mutable-static-field",
+        "switch-fallthrough",
+        "switch-without-default",
+    ] {
         assert!(stdout.contains(rule), "missing {rule}: {stdout}");
     }
-    assert!(!stdout.contains("switch-without-default"), "{stdout}");
 }
 
 #[test]
@@ -508,9 +520,12 @@ fn pattern_rule_with_compact_output_and_interpolated_fix() {
             "}\n",
         ),
     );
-    project.write(".javalint/config.toml", "[lint]\npreset = \"minimal\"\n");
     project.write(
-        ".javalint/rules/custom/patterns.toml",
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/patterns.toml\"]\n",
+    );
+    project.write(
+        ".javalint/rules/patterns.toml",
         r#"
 [[rule]]
 id = "no-str-eq"
@@ -555,10 +570,10 @@ fn java_declarative_rule_supports_annotations_modifiers_and_exclude() {
     );
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"minimal\"\ndefault_rules = false\ndisable = [\"transactional-annotation\"]\n",
+        "[lint]\nrule_files = [\"rules/java-rules.toml\"]\n\n[rules.\"private-spring-aop\"]\nenabled = false\n\n[rules.\"transactional-annotation\"]\nenabled = false\n",
     );
     project.write(
-        ".javalint/rules/custom/java-rules.toml",
+        ".javalint/rules/java-rules.toml",
         r#"
 [[rule]]
 id = "no-private-tx"
@@ -580,10 +595,6 @@ exclude = ["**/test/**"]
 severity = "warning"
 message = "Use java.time instead of java.util.Date."
 "#,
-    );
-    project.write(
-        ".javalint/config.toml",
-        "[lint]\npreset = \"recommended\"\ndisable = [\"private-spring-aop\"]\n",
     );
     let stdout = project.stdout(&["--format", "compact"]);
     assert!(stdout.contains("OrderService.java"), "{stdout}");
@@ -609,7 +620,7 @@ fn inline_suppression_respects_allow_ignore_errors() {
     );
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"minimal\"\nallow_ignore_errors = false\n",
+        "[lint]\nallow_ignore_errors = false\n",
     );
     let stdout = project.stdout(&[]);
     assert!(!stdout.contains("system-out-print"), "{stdout}");
@@ -618,7 +629,7 @@ fn inline_suppression_respects_allow_ignore_errors() {
 
     project.write(
         ".javalint/config.toml",
-        "[lint]\npreset = \"minimal\"\nallow_ignore_errors = true\n",
+        "[lint]\nallow_ignore_errors = true\n",
     );
     let stdout2 = project.stdout(&[]);
     assert!(!stdout2.contains("boxed-number-equality"), "{stdout2}");
@@ -627,9 +638,12 @@ fn inline_suppression_respects_allow_ignore_errors() {
 #[test]
 fn rule_self_test_command_verifies_expect_annotations() {
     let project = Project::new();
-    project.write(".javalint/config.toml", "[lint]\npreset = \"minimal\"\n");
     project.write(
-        ".javalint/rules/custom/no-sleep.toml",
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/no-sleep.toml\"]\n",
+    );
+    project.write(
+        ".javalint/rules/no-sleep.toml",
         r#"
 [[rule]]
 id = "no-sleep"
@@ -640,7 +654,7 @@ message = "No Thread.sleep."
 "#,
     );
     project.write(
-        ".javalint/rules/custom/no-sleep.test.java",
+        ".javalint/rules/no-sleep.test.java",
         concat!(
             "// rule: no-sleep\n",
             "class SleepTest {\n",
@@ -658,7 +672,7 @@ message = "No Thread.sleep."
 
     // Now break the expectation to confirm `javalint test` fails with exit code 1.
     project.write(
-        ".javalint/rules/custom/no-sleep.test.java",
+        ".javalint/rules/no-sleep.test.java",
         concat!(
             "// rule: no-sleep\n",
             "class SleepTest {\n",
@@ -706,7 +720,6 @@ fn regressions_scope_isolation_and_switch_control_flow() {
             "}\n",
         ),
     );
-    project.write(".javalint/config.toml", "[lint]\npreset = \"all\"\n");
     let stdout = project.stdout(&["--format", "compact"]);
     // Only methodA's Integer x == 1 fires; methodB's int x == 1 must NOT fire.
     assert_eq!(
@@ -725,7 +738,7 @@ fn regressions_scope_isolation_and_switch_control_flow() {
 }
 
 #[test]
-fn recommended_runtime_correctness_rules_catch_real_bugs() {
+fn runtime_correctness_rules_catch_real_bugs() {
     let project = Project::new();
     project.write(
         "src/RuntimeBugs.java",
@@ -778,13 +791,89 @@ fn recommended_runtime_correctness_rules_catch_real_bugs() {
         1,
         "{stdout}"
     );
-    // Zero style/convention noise!
-    assert!(!stdout.contains("system-out-print"), "{stdout}");
-    assert!(!stdout.contains("todo-comment"), "{stdout}");
+    // Style/convention rules are also active by default.
+    assert!(stdout.contains("system-out-print"), "{stdout}");
+    assert!(stdout.contains("todo-comment"), "{stdout}");
 }
 
 #[test]
-fn explicit_config_file_with_inline_rules_and_flat_rules_dir() {
+fn ignore_tests_and_global_exclude_skip_test_and_generated_files() {
+    let project = Project::new();
+    project.write(
+        "src/main/java/OrderService.java",
+        "class OrderService { void f(String s) { if (s == \"ok\") {} } }\n",
+    );
+    project.write(
+        "src/test/java/OrderHelper.java",
+        "class OrderHelper { void f() { try {} catch (Exception e) {} } }\n",
+    );
+    project.write(
+        "src/main/java/OrderServiceTest.java",
+        "class OrderServiceTest { void f() { try {} catch (Exception e) {} } }\n",
+    );
+    project.write(
+        "src/main/java/generated/GenDto.java",
+        "class GenDto { void f(String s) { if (s == \"x\") {} } }\n",
+    );
+
+    // Default scans all 4 files.
+    let all = project.stdout(&["--format", "compact"]);
+    assert!(all.contains("OrderService.java"), "{all}");
+    assert!(all.contains("OrderHelper.java"), "{all}");
+    assert!(all.contains("OrderServiceTest.java"), "{all}");
+    assert!(all.contains("GenDto.java"), "{all}");
+
+    // `--ignore-tests` + `--exclude` skips test files and generated files.
+    let filtered = project.stdout(&[
+        "--ignore-tests",
+        "--exclude",
+        "**/generated/**",
+        "--format",
+        "compact",
+    ]);
+    assert!(filtered.contains("OrderService.java"), "{filtered}");
+    assert!(!filtered.contains("OrderHelper.java"), "{filtered}");
+    assert!(!filtered.contains("OrderServiceTest.java"), "{filtered}");
+    assert!(!filtered.contains("GenDto.java"), "{filtered}");
+
+    // `lint.ignore_tests = true` and `lint.exclude` in config work identically.
+    project.write(
+        ".javalint/config.toml",
+        "[lint]\nignore_tests = true\nexclude = [\"**/generated/**\"]\n",
+    );
+    let from_cfg = project.stdout(&["--format", "compact"]);
+    assert!(from_cfg.contains("OrderService.java"), "{from_cfg}");
+    assert!(!from_cfg.contains("OrderHelper.java"), "{from_cfg}");
+    assert!(!from_cfg.contains("OrderServiceTest.java"), "{from_cfg}");
+    assert!(!from_cfg.contains("GenDto.java"), "{from_cfg}");
+}
+
+#[test]
+fn nested_java8_switch_statement_is_not_flagged_as_switch_expression() {
+    let project = Project::new();
+    project.write(
+        "src/NestedSwitch.java",
+        concat!(
+            "class NestedSwitch {\n",
+            "  int run(int a, String b) {\n",
+            "    switch (a) {\n",
+            "      case 1:\n",
+            "        switch (b) {\n",
+            "          case \"x\": return 1;\n",
+            "          default: return 2;\n",
+            "        }\n",
+            "      default: return 0;\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let out = project.stdout(&["--java-version", "8", "--format", "compact", "src/"]);
+    assert!(!out.contains("java-version-feature"), "{out}");
+}
+
+#[test]
+fn explicit_config_file_with_inline_rules_and_declared_rule_files() {
     let project = Project::new();
     project.write(
         "src/Demo.java",
@@ -800,9 +889,7 @@ fn explicit_config_file_with_inline_rules_and_flat_rules_dir() {
         "team-lint.toml",
         r#"
 [lint]
-preset = "minimal"
-default_rules = false
-rules_dir = "extra-rules"
+rule_files = ["extra-rules/date.toml"]
 
 [[rule]]
 id = "inline-no-self-eq"
@@ -910,10 +997,6 @@ fn custom_rules_respect_min_java_and_max_java() {
         r#"
 java_version = 8
 
-[lint]
-preset = "minimal"
-default_rules = false
-
 [[rule]]
 id = "java8-only-rule"
 kind = "regex"
@@ -940,4 +1023,296 @@ message = "Java 17 rule fired"
     let out17 = project.stdout(&["--java-version", "17", "--format", "compact", "src/"]);
     assert!(!out17.contains("java8-only-rule"), "{out17}");
     assert!(out17.contains("java17-only-rule"), "{out17}");
+}
+
+#[test]
+fn definite_bigdecimal_rules_avoid_false_positives() {
+    let project = Project::new();
+    project.write(
+        "src/BigDecimalBugs.java",
+        concat!(
+            "import java.math.BigDecimal;\n",
+            "import java.math.RoundingMode;\n",
+            "class BigDecimalBugs {\n",
+            "  void run(BigDecimal amount, BigDecimal other) {\n",
+            "    amount.add(other);\n",
+            "    amount.multiply(new BigDecimal(\"2\")).setScale(2);\n",
+            "    BigDecimal ok = amount.add(other);\n",
+            "    new BigDecimal(\"1\").divide(new BigDecimal(\"3\"));\n",
+            "    BigDecimal.valueOf(1).divide(BigDecimal.valueOf(3));\n",
+            "    BigDecimal rounded = new BigDecimal(\"1\").divide(new BigDecimal(\"3\"), RoundingMode.HALF_UP);\n",
+            "    BigDecimal exact = new BigDecimal(\"1\").divide(new BigDecimal(\"4\"));\n",
+            "    BigDecimal scaled = new BigDecimal(\"1\").divide(new BigDecimal(\"3\"), 2, RoundingMode.HALF_UP);\n",
+            "    new BigDecimal(\"1\").divide(BigDecimal.ZERO);\n",
+            "    BigDecimal.ONE.divide(new BigDecimal(\"0\"));\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let out = project.stdout(&["--format", "compact", "src/"]);
+    assert_eq!(
+        out.matches("[bigdecimal-ignored-result]").count(),
+        6,
+        "{out}"
+    );
+    assert_eq!(
+        out.matches("[bigdecimal-divide-without-rounding]").count(),
+        2,
+        "{out}"
+    );
+    assert_eq!(out.matches("[division-by-zero]").count(), 2, "{out}");
+}
+
+#[test]
+fn definite_zero_divisor_and_overflow_rules_are_proven() {
+    let project = Project::new();
+    project.write(
+        "src/ArithmeticBugs.java",
+        concat!(
+            "class ArithmeticBugs {\n",
+            "  void run(int a, double d) {\n",
+            "    int zero = 0;\n",
+            "    int x = 10 / zero;\n",
+            "    int zero2 = 1 - 1;\n",
+            "    int y = 10 % zero2;\n",
+            "    double ok = d / 0;\n",
+            "    int max = Integer.MAX_VALUE;\n",
+            "    int bad = max + 1;\n",
+            "    long lmax = Long.MAX_VALUE;\n",
+            "    long badLong = lmax * 2;\n",
+            "    int counter = Integer.MAX_VALUE;\n",
+            "    counter++;\n",
+            "    int total = Integer.MAX_VALUE;\n",
+            "    total += 1;\n",
+            "    int safe = a + 1;\n",
+            "    int mid = 100;\n",
+            "    int sum = mid * 20;\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let out = project.stdout(&["--format", "compact", "src/"]);
+    assert_eq!(out.matches("[division-by-zero]").count(), 2, "{out}");
+    assert_eq!(out.matches("[integer-overflow]").count(), 4, "{out}");
+}
+
+#[test]
+fn definite_nullable_unboxing_and_lost_cause_rules() {
+    let project = Project::new();
+    project.write(
+        "src/NullAndCause.java",
+        concat!(
+            "import javax.annotation.Nullable;\n",
+            "class NullAndCause {\n",
+            "  int f(@Nullable Integer count, Integer known) {\n",
+            "    int a = count;\n",
+            "    int b = count + 1;\n",
+            "    int c = known;\n",
+            "    Integer nul = null;\n",
+            "    int d = nul;\n",
+            "    return count;\n",
+            "  }\n",
+            "  int guarded(@Nullable Integer count) {\n",
+            "    if (count != null) {\n",
+            "      return count;\n",
+            "    }\n",
+            "    return 0;\n",
+            "  }\n",
+            "  void cause() {\n",
+            "    try { work(); } catch (Exception ex) {\n",
+            "      throw new RuntimeException(\"failed\");\n",
+            "    }\n",
+            "    try { work(); } catch (Exception ex) {\n",
+            "      throw new RuntimeException(\"failed: \" + ex.getMessage());\n",
+            "    }\n",
+            "    try { work(); } catch (Exception ex) {\n",
+            "      throw new RuntimeException(\"failed\", ex);\n",
+            "    }\n",
+            "    try { work(); } catch (Exception ex) {\n",
+            "      throw ex;\n",
+            "    }\n",
+            "  }\n",
+            "  void work() throws Exception {}\n",
+            "}\n",
+        ),
+    );
+    let out = project.stdout(&["--format", "compact", "src/"]);
+    assert_eq!(out.matches("[nullable-unboxing]").count(), 4, "{out}");
+    assert_eq!(out.matches("[exception-lost]").count(), 2, "{out}");
+}
+
+#[test]
+fn declared_rule_files_support_both_sections_and_precedence() {
+    let project = Project::new();
+    project.write(
+        "src/Demo.java",
+        concat!(
+            "class Demo {\n",
+            "  void f() {\n",
+            "    System.out.println(\"x\");\n",
+            "    // TODO: first-marker second-marker\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    project.write(
+        ".javalint/config.toml",
+        concat!(
+            "[lint]\n",
+            "rule_files = [\"rules/first.toml\", \"rules/second.toml\"]\n",
+            "\n",
+            "[rules.\"system-out-print\"]\n",
+            "severity = \"error\"\n",
+            "\n",
+            "[rules.\"second-only\"]\n",
+            "enabled = false\n",
+        ),
+    );
+    project.write(
+        ".javalint/rules/first.toml",
+        concat!(
+            "[rules.\"system-out-print\"]\n",
+            "severity = \"warning\"\n",
+            "[rules.\"todo-comment\"]\n",
+            "severity = \"warning\"\n",
+            "\n",
+            "[[rule]]\n",
+            "id = \"first-only\"\n",
+            "kind = \"regex\"\n",
+            "pattern = 'first-marker'\n",
+            "message = \"first rule fired\"\n",
+        ),
+    );
+    project.write(
+        ".javalint/rules/second.toml",
+        concat!(
+            "[rules.\"todo-comment\"]\n",
+            "severity = \"error\"\n",
+            "\n",
+            "[[rule]]\n",
+            "id = \"second-only\"\n",
+            "kind = \"regex\"\n",
+            "pattern = 'second-marker'\n",
+            "message = \"second rule fired\"\n",
+        ),
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    // Inline config beats declared rule files; later file beats earlier file.
+    assert!(stdout.contains("error [system-out-print]"), "{stdout}");
+    assert!(stdout.contains("error [todo-comment]"), "{stdout}");
+    assert!(stdout.contains("first-only"), "{stdout}");
+    assert!(!stdout.contains("second-only"), "{stdout}");
+}
+
+#[test]
+fn missing_declared_rule_files_are_skipped_gracefully() {
+    let project = Project::new();
+    project.write(
+        "src/Demo.java",
+        "class Demo { void f(String s) { if (s == \"x\") {} } }\n",
+    );
+    project.write(
+        ".javalint/config.toml",
+        "[lint]\nrule_files = [\"rules/missing.toml\"]\n",
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    assert!(stdout.contains("string-equality"), "{stdout}");
+}
+
+#[test]
+fn undeclared_rule_file_is_not_loaded() {
+    let project = Project::new();
+    project.write("src/Demo.java", "class Demo { /* MARKER */ }\n");
+    project.write(".javalint/config.toml", "[lint]\nrule_files = []\n");
+    project.write(
+        ".javalint/rules/custom.toml",
+        "[[rule]]\nid = 'undeclared-rule'\nkind = 'regex'\npattern = 'MARKER'\nmessage = 'should not fire'\n",
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    assert!(!stdout.contains("undeclared-rule"), "{stdout}");
+}
+
+#[test]
+fn unknown_rule_id_and_invalid_severity_are_tool_errors() {
+    let project = Project::new();
+    project.write("src/Demo.java", "class Demo {}\n");
+    project.write(
+        ".javalint/config.toml",
+        "[rules.\"no-such-rule\"]\nseverity = \"error\"\n",
+    );
+    let out = project.run(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("unknown rule"),
+        "{:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    project.write(
+        ".javalint/config.toml",
+        "[rules.\"string-equality\"]\nseverity = \"fatal\"\n",
+    );
+    let out2 = project.run(&[]);
+    assert_eq!(out2.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out2.stderr).contains("invalid severity"),
+        "{:?}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+}
+
+#[test]
+fn severity_off_and_enabled_false_disable_rules() {
+    let project = Project::new();
+    project.write(
+        "src/Demo.java",
+        "class Demo { void f(String s) { System.out.println(s); /* TODO */ if (s == \"x\") {} } }\n",
+    );
+    project.write(
+        ".javalint/config.toml",
+        "[rules.\"system-out-print\"]\nseverity = \"off\"\n\n[rules.\"todo-comment\"]\nenabled = false\n",
+    );
+    let stdout = project.stdout(&["--format", "compact"]);
+    assert!(!stdout.contains("system-out-print"), "{stdout}");
+    assert!(!stdout.contains("todo-comment"), "{stdout}");
+    assert!(stdout.contains("string-equality"), "{stdout}");
+}
+
+#[test]
+fn rules_subcommand_lists_all_builtins_without_presets() {
+    let project = Project::new();
+    let out = project.run(&["rules"]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("All 27 built-in rules are enabled by default"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Strategies:"), "{stdout}");
+    assert!(!stdout.contains("preset"), "{stdout}");
+}
+
+#[test]
+fn init_template_explicitly_configures_all_builtin_rules() {
+    let project = Project::new();
+    assert!(project.run(&["--init"]).status.success());
+    let builtin = fs::read_to_string(project.root.join(".javalint/rules/builtin.toml")).unwrap();
+    let rules_out = String::from_utf8_lossy(&project.run(&["rules"]).stdout).to_string();
+    let ids: Vec<&str> = rules_out
+        .lines()
+        .filter(|line| line.contains("error ") || line.contains("warning "))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert_eq!(
+        ids.len(),
+        27,
+        "unexpected built-in rule listing: {rules_out}"
+    );
+    for id in ids {
+        assert!(
+            builtin.contains(&format!("[rules.\"{id}\"]")),
+            "builtin.toml template missing explicit config for {id}"
+        );
+    }
+    assert_eq!(builtin.matches("[rules.\"").count(), 27);
 }

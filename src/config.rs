@@ -155,12 +155,25 @@ fn detect_from_gradle(text: &str) -> Option<u8> {
     None
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RuleOverride {
     pub enabled: Option<bool>,
     pub severity: Option<String>,
     #[serde(default = "empty_options")]
     pub options: toml::Value,
+}
+
+impl RuleOverride {
+    /// `"off"` disables a rule; any other severity must be `error` or `warning`.
+    pub fn validate(&self) -> Result<()> {
+        if let Some(raw) = self.severity.as_deref() {
+            if raw != "off" {
+                Severity::parse(raw).with_context(|| format!("invalid severity {raw:?}"))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -190,17 +203,16 @@ impl Default for CompileConfig {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct LintConfig {
-    /// Built-in strategy: minimal, recommended, or all.
-    pub preset: String,
-    /// Enable the shipped default best-practice rule pack (default: true).
-    pub default_rules: bool,
-    /// Optional directory containing additional `*.toml` custom rule files,
-    /// resolved relative to the directory containing the config file.
-    pub rules_dir: Option<String>,
-    pub enable: Vec<String>,
-    pub disable: Vec<String>,
+    /// Rule files loaded in listed order, resolved relative to the directory
+    /// containing the config file. Each may contain `[rules."<id>"]` overrides
+    /// and/or `[[rule]]` custom rules.
+    pub rule_files: Vec<String>,
+    /// Skip Java test files (`src/test/**`, `*Test.java`, `*Tests.java`, `*IT.java`, `*TestCase.java`).
+    pub ignore_tests: bool,
+    /// Global exclude globs applied to all discovered `.java` files.
+    pub exclude: Vec<String>,
     /// Whether `// javalint:ignore` is allowed to suppress `severity = "error"` rules.
     pub allow_ignore_errors: bool,
 }
@@ -208,11 +220,9 @@ pub struct LintConfig {
 impl Default for LintConfig {
     fn default() -> Self {
         Self {
-            preset: "recommended".into(),
-            default_rules: true,
-            rules_dir: None,
-            enable: Vec::new(),
-            disable: Vec::new(),
+            rule_files: vec!["rules/builtin.toml".into(), "rules/custom.toml".into()],
+            ignore_tests: false,
+            exclude: Vec::new(),
             allow_ignore_errors: false,
         }
     }
@@ -221,7 +231,7 @@ impl Default for LintConfig {
 pub struct LoadedConfig {
     pub path: Option<PathBuf>,
     pub root: PathBuf,
-    /// Directory containing the config file (used to resolve `rules_dir` and script paths).
+    /// Directory containing the config file (used to resolve `rule_files` and script paths).
     pub config_dir: PathBuf,
     pub config: ConfigFile,
 }
@@ -251,24 +261,15 @@ impl LoadedConfig {
             .or_else(|| detect_java_version(&self.root))
     }
 
-    /// Resolve the custom rules directory, if configured (or default `rules/` for legacy `.javalint/`).
-    pub fn resolved_rules_dir(&self) -> Option<PathBuf> {
-        if let Some(dir) = self.config.lint.rules_dir.as_deref() {
-            let trimmed = dir.trim();
-            if !trimmed.is_empty() {
-                return Some(self.config_dir.join(trimmed));
-            }
-        }
-        if self.config_dir.file_name().is_some_and(|n| n == CONFIG_DIR) {
-            return Some(self.config_dir.join("rules"));
-        }
-        if self.path.is_none() {
-            let legacy_rules = self.root.join(CONFIG_DIR).join("rules");
-            if legacy_rules.is_dir() {
-                return Some(legacy_rules);
-            }
-        }
-        None
+    /// Declared rule files in listed order, joined onto the directory containing
+    /// the config file. Missing files are skipped by the loader.
+    pub fn resolved_rule_files(&self) -> Vec<PathBuf> {
+        self.config
+            .lint
+            .rule_files
+            .iter()
+            .map(|raw| self.config_dir.join(raw.trim()))
+            .collect()
     }
 }
 
@@ -351,16 +352,6 @@ pub fn discover(from: &Path) -> Result<LoadedConfig> {
 }
 
 fn validate(config: &ConfigFile, path: &Path) -> Result<()> {
-    if !matches!(
-        config.lint.preset.as_str(),
-        "minimal" | "recommended" | "all"
-    ) {
-        bail!(
-            "in {}: lint.preset must be minimal, recommended, or all (got {:?})",
-            path.display(),
-            config.lint.preset
-        );
-    }
     if config.compile.encoding.trim().is_empty() {
         bail!("in {}: compile.encoding must not be empty", path.display());
     }
@@ -378,6 +369,10 @@ pub fn init(root: &Path, force: bool) -> Result<Vec<PathBuf>> {
         (
             dir.join(CONFIG_FILE),
             include_str!("../templates/config.toml"),
+        ),
+        (
+            rules.join("builtin.toml"),
+            include_str!("../templates/builtin.toml"),
         ),
         (
             rules.join("custom.toml"),
@@ -400,13 +395,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_use_instant_lint_and_recommended() {
+    fn defaults_enable_all_builtins_and_declare_rule_files() {
         let config = ConfigFile::default();
         assert!(!config.compile.enabled);
-        assert_eq!(config.lint.preset, "recommended");
-        assert!(config.lint.default_rules);
-        assert!(config.lint.rules_dir.is_none());
+        assert_eq!(
+            config.lint.rule_files,
+            vec!["rules/builtin.toml", "rules/custom.toml"]
+        );
         assert!(!config.lint.allow_ignore_errors);
+    }
+
+    #[test]
+    fn resolved_rule_files_are_relative_to_config_dir() {
+        let loaded = LoadedConfig {
+            path: Some(PathBuf::from("/proj/.javalint/config.toml")),
+            config_dir: PathBuf::from("/proj/.javalint"),
+            root: PathBuf::from("/proj"),
+            config: ConfigFile::default(),
+        };
+        assert_eq!(
+            loaded.resolved_rule_files(),
+            vec![
+                PathBuf::from("/proj/.javalint/rules/builtin.toml"),
+                PathBuf::from("/proj/.javalint/rules/custom.toml"),
+            ]
+        );
     }
 
     #[test]

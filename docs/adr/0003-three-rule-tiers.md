@@ -1,6 +1,6 @@
 # ADR 0003: three tiers of project-defined rules
 
-- Status: accepted
+- Status: superseded by [ADR 0005](0005-explicit-rule-files.md)
 - Date: 2026-12-17
 - Follow-up to [ADR 0002](0002-two-phase-compile-and-lint.md)
 

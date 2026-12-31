@@ -3,13 +3,13 @@
 A fast, Java-focused linter built for **AI Coding Agents** and Java teams.
 
 - **Instant by default:** parses Java with `tree-sitter-java` in parallel (no JVM startup, no Maven/Gradle classpath required) and outputs token-efficient findings with remediation hints (`--format compact`).
-- **Simple Java-native custom rules:** add team conventions in `.javalint/rules/*.toml` (or inline in `.javalint/config.toml` or any `-c <file>` config) using **Semgrep-style Java patterns** (`$A == $B`, `Thread.sleep($...)`) or **declarative Java rules** (`target = "method"`, `has_annotation`, `modifiers`) — no tree-sitter syntax or scripting required.
+- **Simple Java-native custom rules:** declare rule files in `[lint] rule_files` of `.javalint/config.toml` (default: `rules/builtin.toml` and `rules/custom.toml`), or write `[[rule]]` inline in the config, using **Semgrep-style Java patterns** (`$A == $B`, `Thread.sleep($...)`) or **declarative Java rules** (`target = "method"`, `has_annotation`, `modifiers`) — no tree-sitter syntax or scripting required.
 - **Built-in rule testing:** verify custom rules against positive/negative `.java` fixtures with `javalint test`.
 - **Optional `javac` compilation:** pass `--compile` (or set `compile.enabled = true`) when you also want real compiler diagnostics in one unified report.
 
 ```text
-src/OrderService.java:14:9 error [default-string-equality] Compare strings with equals(), not ==/!=. | fix: Use Objects.equals(status, "PAID").
-src/OrderService.java:19:5 error [default-private-transactional] @Transactional on a private method is ignored by Spring AOP. | fix: Change method visibility to public or move transactional logic to a Spring bean.
+src/OrderService.java:14:9 error [string-equality] Compare strings with equals(), not ==/!=. | fix: Use Objects.equals(a, b) or a.equals(b).
+src/OrderService.java:19:5 error [private-spring-aop] @Transactional/@Async/@Cacheable on a `private` method is silently ignored by Spring AOP proxies. | fix: Remove `private` (make the method public/non-final) or move @Transactional to a Spring bean method.
 src/OrderService.java:25:9 warning [system-out-print] Use a logger instead of System.out/err. | fix: Replace with SLF4J/Logger call (e.g. log.info(...)).
 ```
 
@@ -42,8 +42,10 @@ cargo install --git https://github.com/tyr-zhang/JavaLint.git
 ## Quick start
 
 ```bash
-javalint --init [dir]                   # scaffold .javalint/ in the project root
+javalint --init [dir]                   # scaffold .javalint/ (config.toml, rules/builtin.toml, rules/custom.toml)
 javalint -c my-lint.toml src/           # run with a user-created standalone config file
+javalint --ignore-tests src/            # skip test files (`src/test/**`, `*Test.java`, etc.)
+javalint --exclude "**/generated/**"    # exclude files matching glob pattern(s)
 javalint src/                           # instant AST lint (default, no JDK required)
 javalint --format compact src/          # one-line-per-finding output for AI agents
 javalint --format json src/             # machine-readable report (includes `fix`)
@@ -60,7 +62,7 @@ Exit codes: `0` clean, `1` errors found (or any warning with `--strict`), `2` to
 
 Five self-contained sample projects live under `demo/`:
 
-- `demo/01-quickstart/` — zero-config out-of-the-box checks on common AI-generated Java bugs:
+- `demo/01-quickstart/` — all 27 built-in rules enabled by default with an explicit `rule_files` scaffold:
   ```bash
   javalint --format compact demo/01-quickstart
   ```
@@ -84,9 +86,29 @@ Five self-contained sample projects live under `demo/`:
   javalint test demo/05-hsg-framework/.javalint/rules
   ```
 
-## Writing custom rules in 10 seconds
+## Configuration and custom rules in 10 seconds
 
-Drop `.toml` files into `.javalint/rules/` (or write `[[rule]]` inline in `.javalint/config.toml`). Every rule supports optional `fix`, `paths`, `exclude`, and `min_java`/`max_java`.
+`javalint --init` creates three files:
+
+```text
+.javalint/
+├── config.toml          # global settings + [lint] rule_files
+└── rules/
+    ├── builtin.toml     # all 27 built-in rules explicitly configured ([rules."<id>"])
+    └── custom.toml      # custom [[rule]] definitions
+```
+
+`rule_files` lists the files to load in order (relative to the config file's directory). Adding a new file requires adding its path there — files are **not** auto-discovered:
+
+```toml
+[lint]
+rule_files = [
+  "rules/builtin.toml",
+  "rules/custom.toml",
+]
+```
+
+Declare `[[rule]]` entries in `custom.toml` (or inline in `config.toml`). Every rule supports optional `fix`, `paths`, `exclude`, and `min_java`/`max_java`.
 
 **1. Java code pattern matching (`kind = "pattern"`):**
 
@@ -118,28 +140,46 @@ fix = "Make the method public or move transactional logic to another Spring bean
 
 `regex`, parameterised templates, raw tree-sitter `ast` queries, and sandboxed Lua 5.4 `script` rules are also supported. See [docs/rules.md](docs/rules.md) and [docs/configuration.md](docs/configuration.md).
 
-## Built-in rules (`recommended` = runtime correctness only)
+## Built-in rules (all 27 enabled by default)
 
-By default (`preset = "recommended"`), `javalint` **only** enables rules that catch real runtime bugs (zero style/convention noise):
+There are no presets or strategies: all 27 built-in rules are explicitly configured with `enabled = true` and their default `severity` in `.javalint/rules/builtin.toml` (and enabled by default even without a config). Disable or retune any rule via `[rules."<id>"]` in that file or inline in `.javalint/config.toml` (inline wins over declared files; later `rule_files` win over earlier ones):
 
-| Rule | What it catches | Default | Presets |
-| --- | --- | --- | --- |
-| `string-equality` | `String` compared with `==`/`!=` | error | minimal, recommended |
-| `boxed-number-equality` | `Integer`/boxed wrappers compared with `==`/`!=` | error | minimal, recommended |
-| `self-comparison` | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` | error | minimal, recommended |
-| `bigdecimal-double-constructor` | `new BigDecimal(0.1)` / `double` precision loss | error | minimal, recommended |
-| `bigdecimal-equals` | `BigDecimal.equals()` scale pitfall (`1.0 != 1.00`) | error | recommended |
-| `empty-catch` | Empty catch blocks silently swallowing exceptions | error | minimal, recommended |
-| `return-in-finally` | `return`/`throw` in `finally` discarding `try`/`catch` exceptions | error | minimal, recommended |
-| `switch-fallthrough` | Switch case missing `break`/`return`/`throw` | error | recommended |
-| `collection-remove-in-foreach` | Mutating a collection inside its own `for-each` loop (`ConcurrentModificationException`) | error | minimal, recommended |
-| `equals-without-hashcode` | Overriding `equals()` without `hashCode()` (or vice versa) | error | recommended |
-| `inverted-null-check` | `x == null && x.foo()` or `x != null \|\| x.foo()` (`NullPointerException`) | error | minimal, recommended |
-| `private-spring-aop` | `@Transactional`/`@Async`/`@Cacheable` on `private`/`static`/`final` methods | error | minimal, recommended |
-| `mutable-static-field` | Non-final static mutable collection shared across threads | warning | recommended |
-| `java-version-feature` | Java 9–17 syntax/APIs newer than target `java_version` | error | minimal, recommended |
+```toml
+[rules."line-too-long"]
+enabled = false           # or severity = "off"; or severity = "error", options = { max = 120 }
+```
 
-Optional style/convention/security rules (`hardcoded-credential`, `switch-without-default`, `system-out-print`, `transactional-annotation`, `print-stack-trace`, `line-too-long`, `todo-comment`) are off by default and can be enabled via `preset = "all"` or `lint.enable = [...]`.
+Removed keys (`preset`, `default_rules`, `rules_dir`, `enable`, `disable`), unknown rule ids, and invalid severities are tool errors (exit `2`). `javalint test` discovers `.test.java` fixtures in the directories of declared `rule_files`.
+
+| Rule | What it catches | Default |
+| --- | --- | --- |
+| `string-equality` | `String` compared with `==`/`!=` | error |
+| `boxed-number-equality` | `Integer`/boxed wrappers compared with `==`/`!=` | error |
+| `self-comparison` | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` | error |
+| `bigdecimal-double-constructor` | `new BigDecimal(0.1)` / `double` precision loss | error |
+| `bigdecimal-equals` | `BigDecimal.equals()` scale pitfall (`1.0 != 1.00`) | error |
+| `bigdecimal-ignored-result` | Discarded result of an immutable `BigDecimal` operation | error |
+| `bigdecimal-divide-without-rounding` | Proven non-terminating `BigDecimal.divide()` without rounding (`ArithmeticException`) | error |
+| `division-by-zero` | Statically proven integer zero divisor or `BigDecimal.divide()` by zero | error |
+| `integer-overflow` | Statically proven `int`/`long` overflow (silent wrap-around) | error |
+| `empty-catch` | Empty catch blocks silently swallowing exceptions | error |
+| `return-in-finally` | `return`/`throw` in `finally` discarding `try`/`catch` exceptions | error |
+| `exception-lost` | Rethrowing a new exception inside `catch` without passing the original cause | error |
+| `switch-fallthrough` | Switch case missing `break`/`return`/`throw` | error |
+| `collection-remove-in-foreach` | Mutating a collection inside its own `for-each` loop (`ConcurrentModificationException`) | error |
+| `equals-without-hashcode` | Overriding `equals()` without `hashCode()` (or vice versa) | error |
+| `inverted-null-check` | `x == null && x.foo()` or `x != null \|\| x.foo()` (`NullPointerException`) | error |
+| `nullable-unboxing` | Unboxing a wrapper statically proven `null` or `@Nullable` (`NullPointerException`) | error |
+| `private-spring-aop` | `@Transactional`/`@Async`/`@Cacheable` on `private`/`static`/`final` methods | error |
+| `mutable-static-field` | Non-final static mutable collection shared across threads | warning |
+| `java-version-feature` | Java 9–17 syntax/APIs newer than target `java_version` | error |
+| `hardcoded-credential` | Hardcoded string literal assigned to password/secret/token names | error |
+| `switch-without-default` | Switch block without a `default` branch | warning |
+| `system-out-print` | `System.out.*` / `System.err.*` print calls | warning |
+| `transactional-annotation` | `@Transactional` usage for transaction-boundary review | warning |
+| `print-stack-trace` | Direct `Throwable.printStackTrace()` calls | warning |
+| `line-too-long` | Lines over `max` (default 120) | warning |
+| `todo-comment` | `TODO`/`FIXME` comments | warning |
 
 ## AI Agent Skill
 

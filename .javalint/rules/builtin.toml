@@ -1,20 +1,115 @@
-# Built-in rule settings. Uncomment an entry to override a default.
-# `enabled = false` or `severity = "off"` disables a rule; `enabled = true`
-# enables a rule outside the selected strategy.
+# .javalint/rules/builtin.toml — built-in rule configuration
+# Loaded because it is listed in `[lint] rule_files` of .javalint/config.toml.
+# All built-in rules are configured explicitly below.
+# Set `enabled = false` (or `severity = "off"`) to disable a rule,
+# or adjust `severity` / `options` as needed.
 
-# [rules."system-out-print"]
-# severity = "warning"
+[rules."string-equality"]
+enabled = true
+severity = "error"
 
-# [rules."transactional-annotation"]
-# severity = "warning"
+[rules."boxed-number-equality"]
+enabled = true
+severity = "error"
+options = { types = ["Integer", "Long", "Short", "Byte", "Float", "Double", "Character"] }
 
-# [rules."boxed-number-equality"]
-# severity = "error"
-# options = { types = ["Integer", "Long", "Short", "Byte", "Character", "Boolean", "Float", "Double"] }
+[rules."self-comparison"]
+enabled = true
+severity = "error"
 
-# [rules."line-too-long"]
-# severity = "warning"
-# options = { max = 120 }
+[rules."bigdecimal-double-constructor"]
+enabled = true
+severity = "error"
 
-# [rules."todo-comment"]
-# severity = "warning"
+[rules."bigdecimal-equals"]
+enabled = true
+severity = "error"
+
+[rules."bigdecimal-ignored-result"]
+enabled = true
+severity = "error"
+
+[rules."bigdecimal-divide-without-rounding"]
+enabled = true
+severity = "error"
+
+[rules."division-by-zero"]
+enabled = true
+severity = "error"
+
+[rules."integer-overflow"]
+enabled = true
+severity = "error"
+
+[rules."empty-catch"]
+enabled = true
+severity = "error"
+
+[rules."return-in-finally"]
+enabled = true
+severity = "error"
+
+[rules."exception-lost"]
+enabled = true
+severity = "error"
+
+[rules."switch-fallthrough"]
+enabled = true
+severity = "error"
+
+[rules."collection-remove-in-foreach"]
+enabled = true
+severity = "error"
+
+[rules."equals-without-hashcode"]
+enabled = true
+severity = "error"
+
+[rules."inverted-null-check"]
+enabled = true
+severity = "error"
+
+[rules."nullable-unboxing"]
+enabled = true
+severity = "error"
+
+[rules."private-spring-aop"]
+enabled = true
+severity = "error"
+
+[rules."mutable-static-field"]
+enabled = true
+severity = "warning"
+
+[rules."java-version-feature"]
+enabled = true
+severity = "error"
+
+[rules."hardcoded-credential"]
+enabled = false
+severity = "error"
+
+[rules."switch-without-default"]
+enabled = false
+severity = "warning"
+
+[rules."system-out-print"]
+enabled = false
+severity = "warning"
+
+[rules."transactional-annotation"]
+enabled = false
+severity = "warning"
+
+[rules."print-stack-trace"]
+enabled = false
+severity = "warning"
+
+[rules."line-too-long"]
+enabled = false
+severity = "warning"
+options = { max = 120 }
+
+[rules."todo-comment"]
+enabled = false
+severity = "warning"

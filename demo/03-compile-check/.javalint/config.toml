@@ -3,4 +3,7 @@ enabled = true
 encoding = "UTF-8"
 
 [lint]
-preset = "recommended"
+rule_files = [
+  "rules/builtin.toml",
+  "rules/custom.toml",
+]

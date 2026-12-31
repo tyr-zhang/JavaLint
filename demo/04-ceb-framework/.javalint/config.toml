@@ -1,7 +1,6 @@
 [lint]
-preset = "recommended"
-disable = [
-  "string-equality",
-  "private-spring-aop",
+rule_files = [
+  "rules/builtin.toml",
+  "rules/ceb-rules.toml",
 ]
 allow_ignore_errors = false

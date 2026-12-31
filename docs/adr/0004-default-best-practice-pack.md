@@ -1,6 +1,6 @@
 # ADR 0004: default best-practice pack for generated Java
 
-- Status: accepted
+- Status: superseded by [ADR 0005](0005-explicit-rule-files.md)
 - Date: 2026-12-17
 - Context: [ADR 0003](0003-three-rule-tiers.md)
 

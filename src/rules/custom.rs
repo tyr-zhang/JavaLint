@@ -1,5 +1,6 @@
-//! Project rules loaded from `config.toml` (`[[rule]]`) and `.javalint/rules/*.toml`
-//! (with backwards-compatible support for `.javalint/rules/custom/*.toml`).
+//! Project rules loaded from declared rule files in `[lint] rule_files`
+//! (and inline `[[rule]]` inside `config.toml`). Each declared file may contain
+//! both `[rules."<id>"]` overrides for built-ins and `[[rule]]` custom rules.
 //!
 //! `kind` selects the analysis tier:
 //! - `pattern`: Semgrep-style Java code pattern matching (`$A == $B`, `Thread.sleep($...)`)
@@ -11,14 +12,14 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::config::{deserialize_opt_java_version, RuleSettings};
+use crate::config::{deserialize_opt_java_version, RuleOverride, RuleSettings};
 use crate::diagnostic::{Diagnostic, Phase, Severity};
 use crate::source::{ParsedFile, SourceFile};
 use crate::symbols::Symbols;
@@ -84,10 +85,12 @@ impl CustomRule {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct CustomFile {
-    #[serde(default)]
-    rule: Vec<CustomEntry>,
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RuleFile {
+    rules: HashMap<String, RuleOverride>,
+    #[serde(rename = "rule")]
+    custom_rules: Vec<CustomEntry>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,41 +128,15 @@ fn default_kind() -> String {
     "regex".into()
 }
 
-/// Load all `.toml` rule files directly in `rules_dir/` as well as any legacy
-/// `rules_dir/custom/*.toml` files. `builtin.toml` is ignored as a legacy manifest.
-pub fn load_dir(rules_dir: &Path) -> Result<Vec<CustomRule>> {
-    if !rules_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut paths: Vec<PathBuf> = Vec::new();
-    collect_toml_files(rules_dir, &mut paths)?;
-    let legacy_custom = rules_dir.join("custom");
-    if legacy_custom.is_dir() {
-        collect_toml_files(&legacy_custom, &mut paths)?;
-    }
-    paths.sort();
-
-    let mut rules = Vec::new();
-    for path in paths {
-        let text =
-            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-        let base_dir = path.parent().unwrap_or(rules_dir);
-        parse_rules(&text, &path, base_dir, &mut rules)?;
-    }
-    Ok(rules)
-}
-
-fn collect_toml_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
-        if path.is_file()
-            && path.extension().is_some_and(|ext| ext == "toml")
-            && path.file_name().is_none_or(|name| name != "builtin.toml")
-        {
-            out.push(path);
-        }
-    }
-    Ok(())
+/// Parse one declared rule file containing `[rules.*]` overrides and/or `[[rule]]` rules.
+/// `script_path` in custom rules resolves relative to this file's directory.
+pub fn load_file(path: &Path) -> Result<(HashMap<String, RuleOverride>, Vec<CustomRule>)> {
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let base_dir = path.parent().unwrap_or(Path::new("."));
+    let file: RuleFile =
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let custom_rules = build_entries(&file.custom_rules, path, base_dir)?;
+    Ok((file.rules, custom_rules))
 }
 
 /// Build custom rules declared inline inside `config.toml` (`[[rule]]`).
@@ -181,37 +158,6 @@ pub fn build_entries(
         rules.push(rule);
     }
     Ok(rules)
-}
-
-/// Shipped default best-practice rule pack (active whenever `lint.default_rules = true`).
-pub const DEFAULT_RULES_SOURCE: &str = include_str!("../../templates/default-rules.toml");
-
-pub fn load_embedded() -> Result<Vec<CustomRule>> {
-    let mut rules = Vec::new();
-    parse_rules(
-        DEFAULT_RULES_SOURCE,
-        Path::new("builtin:default-rules.toml"),
-        Path::new("."),
-        &mut rules,
-    )?;
-    Ok(rules)
-}
-
-fn parse_rules(text: &str, path: &Path, dir: &Path, rules: &mut Vec<CustomRule>) -> Result<()> {
-    let file: CustomFile =
-        toml::from_str(text).with_context(|| format!("parsing {}", path.display()))?;
-    for entry in &file.rule {
-        let rule = build_rule(entry, path, dir)?;
-        if rules.iter().any(|other: &CustomRule| other.id == rule.id) {
-            bail!(
-                "in {}: duplicate custom rule id {}",
-                path.display(),
-                rule.id
-            );
-        }
-        rules.push(rule);
-    }
-    Ok(())
 }
 
 fn build_globset(globs: &[String], label: &str, rule_id: &str) -> Result<Option<GlobSet>> {
@@ -475,7 +421,7 @@ mod tests {
             "[[rule]]\nid = 'bad'\nkind = 'magic'\nmessage = 'x'\n",
         )
         .unwrap();
-        assert!(load_dir(&dir).is_err());
+        assert!(load_file(&file).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -58,6 +58,14 @@ struct Cli {
     #[arg(long)]
     strict: bool,
 
+    /// Skip test files (`src/test/**`, `*Test.java`, `*Tests.java`, `*IT.java`, `*TestCase.java`).
+    #[arg(long = "ignore-tests", alias = "no-tests")]
+    ignore_tests: bool,
+
+    /// Exclude files matching a glob pattern (repeatable, e.g. `--exclude "**/generated/**"`).
+    #[arg(long = "exclude")]
+    exclude: Vec<String>,
+
     /// Scaffold `.javalint/` in the target directory (default: current directory).
     #[arg(long)]
     init: bool,
@@ -80,7 +88,7 @@ enum Command {
     Rules,
     /// Run rule unit tests annotated with `// expect: <rule-id>`.
     Test {
-        /// Test `.java` files or directories (defaults to configured `rules_dir` or project root).
+        /// Test `.java` files or directories (defaults to the directories of declared rule files).
         paths: Vec<PathBuf>,
     },
     /// Print the tree-sitter-java AST of a `.java` file for rule authoring.
@@ -155,6 +163,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     })?;
 
     if let Some(Command::Rules) = cli.command {
+        let builtin_active = active
+            .iter()
+            .filter(|r| matches!(r, ActiveRule::Builtin { .. }))
+            .count();
+        let custom_active = active.len() - builtin_active;
         for meta in BUILTIN_RULES {
             println!(
                 "{:<34} {:<12} {:<8} {}",
@@ -177,21 +190,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         println!(
-            "\nStrategies: {}. Active in this project: {} rules ({} built-in total, preset {}).",
-            rules::presets().join(", "),
-            active.len(),
+            "\nAll {} built-in rules are enabled by default (disable/retune via [rules.\"<id>\"]). Active in this project: {} rules ({} built-in, {} custom).",
             BUILTIN_RULES.len(),
-            loaded.config.lint.preset
+            active.len(),
+            builtin_active,
+            custom_active
         );
         return Ok(ExitCode::SUCCESS);
     }
 
     if let Some(Command::Test { paths }) = &cli.command {
-        let rules_dir = loaded.resolved_rules_dir();
+        let mut fixture_dirs: Vec<PathBuf> = Vec::new();
+        for path in loaded.resolved_rule_files() {
+            if let Some(parent) = path.parent() {
+                if !fixture_dirs.contains(&parent.to_path_buf()) {
+                    fixture_dirs.push(parent.to_path_buf());
+                }
+            }
+        }
         let summary = rule_test::run(
             paths,
             &loaded.root,
-            rules_dir.as_deref(),
+            &fixture_dirs,
             &active,
             java_version,
             loaded.config.lint.allow_ignore_errors,
@@ -209,7 +229,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
     } else {
         cli.paths.clone()
     };
-    let files = discover::java_files(&targets)?;
+    let ignore_tests = cli.ignore_tests || loaded.config.lint.ignore_tests;
+    let mut exclude_globs = loaded.config.lint.exclude.clone();
+    exclude_globs.extend(cli.exclude.iter().cloned());
+    let files = discover::filter_files(
+        discover::java_files(&targets)?,
+        &loaded.root,
+        ignore_tests,
+        &exclude_globs,
+    )?;
     if files.is_empty() {
         eprintln!("javalint: no .java files found under the given targets");
         return Ok(ExitCode::SUCCESS);

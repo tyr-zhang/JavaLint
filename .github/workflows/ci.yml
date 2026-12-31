@@ -26,7 +26,7 @@ jobs:
           mkdir -p /tmp/javalint-smoke
           printf 'class Demo { void f() { System.out.println("x"); } }\n' > /tmp/javalint-smoke/Demo.java
           set +e
-          ./target/release/javalint /tmp/javalint-smoke > /tmp/javalint-smoke/report.txt
+          ./target/release/javalint --strict /tmp/javalint-smoke > /tmp/javalint-smoke/report.txt
           status=$?
           set -e
           test "$status" -eq 1
