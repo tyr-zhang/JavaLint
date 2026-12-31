@@ -2,7 +2,7 @@
 
 ## Single model: all built-in rules + explicitly declared rule files
 
-There are no presets or strategies: all 27 built-in rules are enabled by default. Project-specific overrides and custom rules live in rule files declared in `[lint] rule_files`.
+There are no presets or strategies: all 25 built-in rules are enabled by default. Project-specific overrides and custom rules live in rule files declared in `[lint] rule_files`.
 
 Run `javalint --init` in the project root to scaffold `.javalint/`:
 
@@ -10,7 +10,7 @@ Run `javalint --init` in the project root to scaffold `.javalint/`:
 .javalint/
 ├── config.toml          # Global settings + [lint] rule_files (explicit list)
 └── rules/
-    ├── builtin.toml     # All 27 built-in rules explicitly configured ([rules."<id>"])
+    ├── builtin.toml     # All 25 built-in rules explicitly configured ([rules."<id>"])
     └── custom.toml      # Custom rule definitions ([[rule]])
 ```
 
@@ -32,7 +32,7 @@ java_version = 17
 
 [lint]
 rule_files = [
-  "rules/builtin.toml",   # all 27 built-in rules explicitly configured
+  "rules/builtin.toml",   # all 25 built-in rules explicitly configured
   "rules/custom.toml",    # custom [[rule]] definitions
 ]
 ignore_tests = false        # set true (or pass --ignore-tests) to skip test code
@@ -48,9 +48,8 @@ classpath = []
 ignore_missing_dependencies = false
 
 # Optional inline overrides / custom rules supplement declared rule files:
-# [rules."line-too-long"]
-# severity = "warning"
-# options = { max = 100 }
+# [rules."system-out-print"]
+# severity = "error"
 #
 # [[rule]]
 # id = "no-self-eq"
@@ -70,13 +69,13 @@ ignore_missing_dependencies = false
 
 ## `.javalint/rules/builtin.toml`
 
-`builtin.toml` explicitly lists all 27 built-in rules with `enabled = true` and their default `severity` (plus `options` for parameterised rules). Edit `[rules."<id>"]` to disable or retune any rule:
+`builtin.toml` explicitly lists all 25 built-in rules with `enabled = true` and their default `severity` (plus `options` for parameterised rules). Edit `[rules."<id>"]` to disable or retune any rule:
 
 ```toml
-[rules."line-too-long"]
+[rules."system-out-print"]
 enabled = false           # equivalent: severity = "off"
 
-[rules."system-out-print"]
+[rules."todo-comment"]
 severity = "error"
 
 [rules."boxed-number-equality"]

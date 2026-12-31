@@ -295,19 +295,6 @@ impl Default for RuleSettings {
     }
 }
 
-impl RuleSettings {
-    fn get(&self, key: &str) -> Option<&toml::Value> {
-        self.options.get(key)
-    }
-
-    pub fn usize_option(&self, key: &str, default: usize) -> usize {
-        self.get(key)
-            .and_then(toml::Value::as_integer)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(default)
-    }
-}
-
 /// Load an explicit config file passed via `--config <file>`.
 pub fn load_file(path: &Path) -> Result<LoadedConfig> {
     if !path.is_file() {
@@ -429,7 +416,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(settings.severity, Severity::Error);
-        assert_eq!(settings.usize_option("max", 120), 80);
+        assert_eq!(
+            settings
+                .options
+                .get("max")
+                .and_then(toml::Value::as_integer),
+            Some(80)
+        );
     }
 
     #[test]

@@ -14,14 +14,14 @@ behaviour.
 
 ## Decision
 
-1. **No presets or strategies.** All 27 built-in rules in `BUILTIN_RULES` are
+1. **No presets or strategies.** All 25 built-in rules in `BUILTIN_RULES` are
    enabled by default; `RuleMeta.presets` and `rules::presets()` are removed.
 2. **Explicit `[lint] rule_files` list** in `.javalint/config.toml`, defaulting
    to `["rules/builtin.toml", "rules/custom.toml"]`, resolved relative to the
    config file's directory. Files are loaded in listed order; missing files are
    skipped; there is no directory globbing or implicit discovery.
 3. **`--init` scaffolds three files:** `.javalint/config.toml`,
-   `.javalint/rules/builtin.toml` (all 27 built-in rules explicitly configured via `[rules."<id>"]` with `enabled` / `severity` / `options`),
+   `.javalint/rules/builtin.toml` (all 25 built-in rules explicitly configured via `[rules."<id>"]` with `enabled` / `severity` / `options`),
    and `.javalint/rules/custom.toml` (custom `[[rule]]` entries). Adding a new
    rule file requires adding its path to `rule_files`.
 4. **Inline `[rules.*]` and `[[rule]]` in the config file remain supported** as

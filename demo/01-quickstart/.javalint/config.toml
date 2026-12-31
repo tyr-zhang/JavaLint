@@ -15,9 +15,8 @@ ignore_tests = false      # set true (or pass `--ignore-tests`) to skip test fil
 allow_ignore_errors = false   # block `// javalint:ignore` on error rules
 
 # Optional: override a built-in or custom rule directly here (supplement to rule_files)
-# [rules."line-too-long"]
-# severity = "warning"
-# options = { max = 120 }
+# [rules."system-out-print"]
+# severity = "error"
 
 # Optional: inline custom rules (`[[rule]]`) as a supplement to declared rule files
 # [[rule]]

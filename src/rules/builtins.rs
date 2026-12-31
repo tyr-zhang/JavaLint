@@ -43,7 +43,6 @@ pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
         "java-version-feature" => java_version_feature(ctx, out),
         // Style / convention / security rules (enabled by default; disable in rule_files)
         "system-out-print" => system_out_print(ctx, out),
-        "transactional-annotation" => transactional_annotation(ctx, out),
         "print-stack-trace" => print_stack_trace(ctx, out),
         "hardcoded-credential" => templates::hardcoded_literal(
             &ctx.settings.options,
@@ -54,7 +53,6 @@ pub fn apply(id: &str, ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
             Some("Inject the credential via environment variable or configuration."),
             out,
         ),
-        "line-too-long" => line_too_long(ctx, out),
         "switch-without-default" => switch_without_default(ctx, out),
         "todo-comment" => todo_comment(ctx, out),
         other => unreachable!("unknown built-in rule: {other}"),
@@ -665,28 +663,6 @@ fn system_out_print(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     });
 }
 
-fn transactional_annotation(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
-    for kind in ["marker_annotation", "annotation"] {
-        each_node(ctx.root, kind, &mut |node| {
-            let text = node_text(node, &ctx.source.text);
-            let name = text
-                .trim_start_matches('@')
-                .split(['(', ' '])
-                .next()
-                .unwrap_or("");
-            if simple_name(name) == "Transactional" {
-                ctx.report(
-                    "transactional-annotation",
-                    node,
-                    "@Transactional found: review transaction boundaries and propagation.",
-                    None,
-                    out,
-                );
-            }
-        });
-    }
-}
-
 fn empty_catch(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
     each_node(ctx.root, "catch_clause", &mut |node| {
         let Some(block) = child_of_kind(node, "block") else {
@@ -722,23 +698,6 @@ fn print_stack_trace(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
             );
         }
     });
-}
-
-fn line_too_long(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
-    let max = ctx.settings.usize_option("max", 120);
-    for line in 1..=ctx.source.line_count() {
-        let length = ctx.source.line_text(line).chars().count();
-        if length > max {
-            ctx.report_at(
-                "line-too-long",
-                line,
-                max + 1,
-                format!("Line has {length} characters (max {max})."),
-                None,
-                out,
-            );
-        }
-    }
 }
 
 fn todo_comment(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {

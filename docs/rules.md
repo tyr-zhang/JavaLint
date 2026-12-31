@@ -2,7 +2,7 @@
 
 ## Built-in rules
 
-All **27 built-in rules** are enabled by default — there are no presets or strategies. Disable or retune any of them via `[rules."<id>"]` in a declared rule file (`.javalint/rules/builtin.toml` by default) or inline in the config file. See [configuration.md](configuration.md) for details.
+All **25 built-in rules** are enabled by default — there are no presets or strategies. Disable or retune any of them via `[rules."<id>"]` in a declared rule file (`.javalint/rules/builtin.toml` by default) or inline in the config file. See [configuration.md](configuration.md) for details.
 
 | id | Default | Category | What it catches |
 | --- | --- | --- | --- |
@@ -29,9 +29,7 @@ All **27 built-in rules** are enabled by default — there are no presets or str
 | `hardcoded-credential` | error | security | String literal assigned to password/secret/token names |
 | `switch-without-default` | warning | convention | Switch block without a `default` branch |
 | `system-out-print` | warning | convention | `System.out.*` / `System.err.*` print calls |
-| `transactional-annotation` | warning | convention | `@Transactional` usage for boundary review |
 | `print-stack-trace` | warning | convention | `Throwable.printStackTrace()` calls |
-| `line-too-long` | warning | style | Lines over the limit (`max`, default 120) |
 | `todo-comment` | warning | style | TODO/FIXME comments |
 
 ## Project-defined rules

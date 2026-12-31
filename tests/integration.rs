@@ -93,11 +93,7 @@ fn lint_phase_reports_requested_conventions() {
     let output = project.run(&[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1));
-    for rule in [
-        "system-out-print",
-        "transactional-annotation",
-        "boxed-number-equality",
-    ] {
+    for rule in ["system-out-print", "boxed-number-equality"] {
         assert!(stdout.contains(rule), "missing {rule}: {stdout}");
     }
     assert!(!stdout.contains("== compile =="), "{stdout}");
@@ -109,18 +105,14 @@ fn config_disables_rules_and_overrides_severity() {
     project.write("src/Demo.java", CONVENTIONS);
     project.write(
         ".javalint/config.toml",
-        "[compile]\nenabled = true\n\n[lint]\nrule_files = [\"rules/builtin.toml\"]\n\n[rules.\"system-out-print\"]\nenabled = false\n\n[rules.\"boxed-number-equality\"]\nenabled = false\n",
+        "[compile]\nenabled = true\n\n[lint]\nrule_files = [\"rules/builtin.toml\"]\n\n[rules.\"boxed-number-equality\"]\nenabled = false\n",
     );
     project.write(
         ".javalint/rules/builtin.toml",
-        "[rules.\"transactional-annotation\"]\nseverity = \"error\"\n",
+        "[rules.\"system-out-print\"]\nseverity = \"error\"\n",
     );
     let stdout = project.stdout(&[]);
-    assert!(
-        stdout.contains("error [transactional-annotation]"),
-        "{stdout}"
-    );
-    assert!(!stdout.contains("system-out-print"), "{stdout}");
+    assert!(stdout.contains("error [system-out-print]"), "{stdout}");
     assert!(!stdout.contains("boxed-number-equality"), "{stdout}");
 }
 
@@ -570,7 +562,7 @@ fn java_declarative_rule_supports_annotations_modifiers_and_exclude() {
     );
     project.write(
         ".javalint/config.toml",
-        "[lint]\nrule_files = [\"rules/java-rules.toml\"]\n\n[rules.\"private-spring-aop\"]\nenabled = false\n\n[rules.\"transactional-annotation\"]\nenabled = false\n",
+        "[lint]\nrule_files = [\"rules/java-rules.toml\"]\n\n[rules.\"private-spring-aop\"]\nenabled = false\n",
     );
     project.write(
         ".javalint/rules/java-rules.toml",
@@ -1285,7 +1277,7 @@ fn rules_subcommand_lists_all_builtins_without_presets() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("All 27 built-in rules are enabled by default"),
+        stdout.contains("All 25 built-in rules are enabled by default"),
         "{stdout}"
     );
     assert!(!stdout.contains("Strategies:"), "{stdout}");
@@ -1305,7 +1297,7 @@ fn init_template_explicitly_configures_all_builtin_rules() {
         .collect();
     assert_eq!(
         ids.len(),
-        27,
+        25,
         "unexpected built-in rule listing: {rules_out}"
     );
     for id in ids {
@@ -1314,5 +1306,5 @@ fn init_template_explicitly_configures_all_builtin_rules() {
             "builtin.toml template missing explicit config for {id}"
         );
     }
-    assert_eq!(builtin.matches("[rules.\"").count(), 27);
+    assert_eq!(builtin.matches("[rules.\"").count(), 25);
 }

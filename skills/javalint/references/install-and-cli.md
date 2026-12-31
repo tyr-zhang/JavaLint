@@ -61,7 +61,7 @@ Exit codes: `0` clean, `1` lint/compile findings, `2` configuration or tool erro
 ```toml
 [lint]
 rule_files = [
-  "rules/builtin.toml",       # all 27 built-in rules explicitly configured
+  "rules/builtin.toml",       # all 25 built-in rules explicitly configured
   "rules/custom.toml",        # custom [[rule]] definitions
 ]
 # ignore_tests = false        # Skip test files
@@ -69,8 +69,8 @@ rule_files = [
 # allow_ignore_errors = false # Set true to allow suppressing severity = "error"
 
 # Disable/retune a built-in rule (all 27 are enabled by default):
-[rules."line-too-long"]
-severity = "off"              # or enabled = false; options = { max = 120 }
+[rules."system-out-print"]
+severity = "off"              # or enabled = false; or severity = "error"
 
 # Optional: write [[rule]] directly inside config.toml
 # [[rule]]

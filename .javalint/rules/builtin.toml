@@ -1,6 +1,6 @@
 # .javalint/rules/builtin.toml — built-in rule configuration
 # Loaded because it is listed in `[lint] rule_files` of .javalint/config.toml.
-# All built-in rules are configured explicitly below.
+# All 25 built-in rules are configured explicitly below.
 # Set `enabled = false` (or `severity = "off"`) to disable a rule,
 # or adjust `severity` / `options` as needed.
 
@@ -97,18 +97,9 @@ severity = "warning"
 enabled = false
 severity = "warning"
 
-[rules."transactional-annotation"]
-enabled = false
-severity = "warning"
-
 [rules."print-stack-trace"]
 enabled = false
 severity = "warning"
-
-[rules."line-too-long"]
-enabled = false
-severity = "warning"
-options = { max = 120 }
 
 [rules."todo-comment"]
 enabled = false

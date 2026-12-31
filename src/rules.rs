@@ -172,21 +172,9 @@ pub static BUILTIN_RULES: &[RuleMeta] = &[
         default_severity: Severity::Warning,
     },
     RuleMeta {
-        id: "transactional-annotation",
-        category: "convention",
-        description: "Report @Transactional usage for transaction-boundary review.",
-        default_severity: Severity::Warning,
-    },
-    RuleMeta {
         id: "print-stack-trace",
         category: "convention",
         description: "Do not print stack traces directly; use a logger.",
-        default_severity: Severity::Warning,
-    },
-    RuleMeta {
-        id: "line-too-long",
-        category: "style",
-        description: "Limit line length (option: max, default 120).",
         default_severity: Severity::Warning,
     },
     RuleMeta {
@@ -354,18 +342,6 @@ impl CheckCtx<'_> {
     ) {
         let (line, column) = self.source.line_col(node.start_byte());
         self.report_at_with_fix(rule_id, line, column, message, fix, hint, out);
-    }
-
-    pub fn report_at(
-        &self,
-        rule_id: &str,
-        line: usize,
-        column: usize,
-        message: impl Into<String>,
-        hint: Option<String>,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.report_at_with_fix(rule_id, line, column, message, None, hint, out);
     }
 
     #[allow(clippy::too_many_arguments)]

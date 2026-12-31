@@ -62,7 +62,7 @@ Exit codes: `0` clean, `1` errors found (or any warning with `--strict`), `2` to
 
 Five self-contained sample projects live under `demo/`:
 
-- `demo/01-quickstart/` — all 27 built-in rules enabled by default with an explicit `rule_files` scaffold:
+- `demo/01-quickstart/` — all 25 built-in rules enabled by default with an explicit `rule_files` scaffold:
   ```bash
   javalint --format compact demo/01-quickstart
   ```
@@ -94,7 +94,7 @@ Five self-contained sample projects live under `demo/`:
 .javalint/
 ├── config.toml          # global settings + [lint] rule_files
 └── rules/
-    ├── builtin.toml     # all 27 built-in rules explicitly configured ([rules."<id>"])
+    ├── builtin.toml     # all 25 built-in rules explicitly configured ([rules."<id>"])
     └── custom.toml      # custom [[rule]] definitions
 ```
 
@@ -140,13 +140,13 @@ fix = "Make the method public or move transactional logic to another Spring bean
 
 `regex`, parameterised templates, raw tree-sitter `ast` queries, and sandboxed Lua 5.4 `script` rules are also supported. See [docs/rules.md](docs/rules.md) and [docs/configuration.md](docs/configuration.md).
 
-## Built-in rules (all 27 enabled by default)
+## Built-in rules (all 25 enabled by default)
 
-There are no presets or strategies: all 27 built-in rules are explicitly configured with `enabled = true` and their default `severity` in `.javalint/rules/builtin.toml` (and enabled by default even without a config). Disable or retune any rule via `[rules."<id>"]` in that file or inline in `.javalint/config.toml` (inline wins over declared files; later `rule_files` win over earlier ones):
+There are no presets or strategies: all 25 built-in rules are explicitly configured with `enabled = true` and their default `severity` in `.javalint/rules/builtin.toml` (and enabled by default even without a config). Disable or retune any rule via `[rules."<id>"]` in that file or inline in `.javalint/config.toml` (inline wins over declared files; later `rule_files` win over earlier ones):
 
 ```toml
-[rules."line-too-long"]
-enabled = false           # or severity = "off"; or severity = "error", options = { max = 120 }
+[rules."system-out-print"]
+enabled = false           # or severity = "off"; or severity = "error"
 ```
 
 Removed keys (`preset`, `default_rules`, `rules_dir`, `enable`, `disable`), unknown rule ids, and invalid severities are tool errors (exit `2`). `javalint test` discovers `.test.java` fixtures in the directories of declared `rule_files`.
@@ -176,9 +176,7 @@ Removed keys (`preset`, `default_rules`, `rules_dir`, `enable`, `disable`), unkn
 | `hardcoded-credential` | Hardcoded string literal assigned to password/secret/token names | error |
 | `switch-without-default` | Switch block without a `default` branch | warning |
 | `system-out-print` | `System.out.*` / `System.err.*` print calls | warning |
-| `transactional-annotation` | `@Transactional` usage for transaction-boundary review | warning |
 | `print-stack-trace` | Direct `Throwable.printStackTrace()` calls | warning |
-| `line-too-long` | Lines over `max` (default 120) | warning |
 | `todo-comment` | `TODO`/`FIXME` comments | warning |
 
 ## AI Agent Skill
