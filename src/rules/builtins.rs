@@ -293,15 +293,23 @@ fn bigdecimal_double_constructor(ctx: &CheckCtx, out: &mut Vec<Diagnostic>) {
         let Some(arg) = first_arg else {
             return;
         };
-        let is_float_lit = arg.kind() == "decimal_floating_point_literal"
-            || (arg.kind() == "unary_expression"
-                && child_of_kind(arg, "decimal_floating_point_literal").is_some());
+        let float_literal = if arg.kind() == "decimal_floating_point_literal" {
+            Some(arg)
+        } else if arg.kind() == "unary_expression" {
+            child_of_kind(arg, "decimal_floating_point_literal")
+        } else {
+            None
+        };
+        // Exact binary values such as `0.00`, `2.5`, `0.125` cannot lose
+        // precision when passed to BigDecimal(double); only report inexact ones.
+        let inexact_literal = float_literal
+            .is_some_and(|lit| !definite::exact_floating_literal(node_text(lit, &ctx.source.text)));
         let arg_ty = expr_type_at(arg, ctx);
-        let is_float_var = matches!(
+        let inexact_var = matches!(
             arg_ty.as_deref(),
             Some("double" | "Double" | "float" | "Float")
-        );
-        if is_float_lit || is_float_var {
+        ) && !definite::exact_float_var(arg, ctx);
+        if inexact_literal || inexact_var {
             let arg_text = node_text(arg, &ctx.source.text);
             ctx.report_with_fix(
                 "bigdecimal-double-constructor",

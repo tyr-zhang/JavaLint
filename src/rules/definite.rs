@@ -49,6 +49,142 @@ const WRAPPER_TYPES: &[&str] = &[
     "Boolean",
 ];
 
+/// True when a Java decimal floating literal has an exact IEEE-754 binary
+/// representation (e.g. `0.0`, `0.00`, `2.5`, `0.125`, `1000.0`), so
+/// `new BigDecimal(literal)` cannot lose precision. Decimal fractions whose
+/// reduced denominator contains a factor other than 2 (e.g. `0.1`, `0.01`)
+/// are inexact.
+pub(super) fn exact_floating_literal(raw: &str) -> bool {
+    let s = raw.trim().replace('_', "");
+    let is_float = s.ends_with(['f', 'F']);
+    let s = s.trim_end_matches(['f', 'F', 'd', 'D']);
+    let s = s
+        .strip_prefix('-')
+        .or_else(|| s.strip_prefix('+'))
+        .unwrap_or(s);
+    let (mantissa_part, exponent) = match s.find(['e', 'E']) {
+        Some(idx) => {
+            let Ok(exp) = s[idx + 1..].parse::<i32>() else {
+                return false;
+            };
+            (&s[..idx], exp)
+        }
+        None => (s, 0),
+    };
+    let mut digits = String::new();
+    let mut frac_digits: i32 = 0;
+    let mut seen_dot = false;
+    for ch in mantissa_part.chars() {
+        if ch == '.' && !seen_dot {
+            seen_dot = true;
+        } else if ch.is_ascii_digit() {
+            digits.push(ch);
+            if seen_dot {
+                frac_digits += 1;
+            }
+        } else {
+            return false; // hex float literals etc. -> conservative
+        }
+    }
+    let digits = digits.trim_start_matches('0');
+    if digits.is_empty() {
+        return true; // zero is always exact
+    }
+    let scale = frac_digits - exponent;
+    if !(-64..=64).contains(&scale) {
+        return false;
+    }
+    let mut m: u128 = 0;
+    for ch in digits.chars() {
+        let Some(next) = m
+            .checked_mul(10)
+            .and_then(|v| v.checked_add((ch as u8 - b'0') as u128))
+        else {
+            return false;
+        };
+        m = next;
+    }
+    // IEEE-754 binary32 has 24 significant bits; binary64 has 53.
+    let precision_limit = if is_float { 1u128 << 24 } else { 1u128 << 53 };
+    if scale <= 0 {
+        let Some(scaled) = 10u128
+            .checked_pow((-scale) as u32)
+            .and_then(|p| m.checked_mul(p))
+        else {
+            return false;
+        };
+        return scaled <= precision_limit;
+    }
+    // value = m / 10^scale is dyadic iff 5^scale divides m; the quotient must
+    // also fit in the IEEE significand.
+    let mut q = m;
+    for _ in 0..scale {
+        if !q.is_multiple_of(5) {
+            return false;
+        }
+        q /= 5;
+    }
+    q <= precision_limit
+}
+
+/// True when `node` is a local `double`/`float` variable initialized to an
+/// exact floating literal and never reassigned before this use.
+pub(super) fn exact_float_var(node: Node<'_>, ctx: &CheckCtx<'_>) -> bool {
+    let text = &ctx.source.text;
+    if node.kind() != "identifier" {
+        return false;
+    }
+    if !ctx
+        .symbols
+        .type_of_at(node_text(node, text), node.start_byte())
+        .is_some_and(|ty| matches!(simple_name(ty), "double" | "float"))
+    {
+        return false;
+    }
+    let Some(decl) = declaration_for(ctx, node_text(node, text), node) else {
+        return false;
+    };
+    let Some(init) = decl.child_by_field_name("value") else {
+        return false;
+    };
+    let mut lit = unwrap_parens(init);
+    if lit.kind() == "unary_expression" {
+        let Some(value) = lit.child_by_field_name("value") else {
+            return false;
+        };
+        lit = unwrap_parens(value);
+    }
+    if lit.kind() != "decimal_floating_point_literal"
+        || !exact_floating_literal(node_text(lit, text))
+    {
+        return false;
+    }
+    let Some(container) = nearest_container(node) else {
+        return false;
+    };
+    let var_name = node_text(node, text);
+    let mut reassigned = false;
+    each_node(container, "assignment_expression", &mut |assign| {
+        if assign.start_byte() < node.start_byte()
+            && assign
+                .child_by_field_name("left")
+                .is_some_and(|left| node_text(left, text) == var_name)
+        {
+            reassigned = true;
+        }
+    });
+    each_node(container, "update_expression", &mut |upd| {
+        if upd.start_byte() < node.start_byte()
+            && upd
+                .named_child(0)
+                .is_some_and(|target| node_text(target, text) == var_name)
+        {
+            reassigned = true;
+        }
+    });
+    !reassigned
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NumericKind {
     Int,

@@ -1308,3 +1308,44 @@ fn init_template_explicitly_configures_all_builtin_rules() {
     }
     assert_eq!(builtin.matches("[rules.\"").count(), 25);
 }
+
+#[test]
+fn bigdecimal_double_constructor_accepts_exact_binary_values() {
+    let project = Project::new();
+    project.write(
+        "src/BigDecimalExact.java",
+        concat!(
+            "import java.math.BigDecimal;\n",
+            "class BigDecimalExact {\n",
+            "  void run(double known, float f) {\n",
+            "    BigDecimal a = new BigDecimal(0.00);\n",
+            "    BigDecimal b = new BigDecimal(0.0);\n",
+            "    BigDecimal c = new BigDecimal(-0.00);\n",
+            "    BigDecimal d = new BigDecimal(2.5);\n",
+            "    BigDecimal e = new BigDecimal(0.125);\n",
+            "    BigDecimal f1 = new BigDecimal(1000.0);\n",
+            "    BigDecimal g = new BigDecimal(1.5f);\n",
+            "    double exact = 0.00;\n",
+            "    BigDecimal h = new BigDecimal(exact);\n",
+            "    BigDecimal bad1 = new BigDecimal(0.1);\n",
+            "    BigDecimal bad2 = new BigDecimal(0.01);\n",
+            "    BigDecimal bad3 = new BigDecimal(123.45);\n",
+            "    double inexact = 0.1;\n",
+            "    BigDecimal bad4 = new BigDecimal(inexact);\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let stdout = project.stdout(&["--format", "compact", "src/"]);
+    assert_eq!(
+        stdout.matches("[bigdecimal-double-constructor]").count(),
+        4,
+        "{stdout}"
+    );
+    for bad in ["0.1", "0.01", "123.45", "inexact"] {
+        assert!(
+            stdout.contains(&format!("new BigDecimal({bad})")),
+            "missing inexact case {bad}: {stdout}"
+        );
+    }
+}

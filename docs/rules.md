@@ -9,7 +9,7 @@ All **25 built-in rules** are enabled by default — there are no presets or str
 | `string-equality` | error | correctness | `String` compared with `==`/`!=` |
 | `boxed-number-equality` | error | correctness | Boxed numbers (`Integer`/`Long`/etc.) compared with `==`/`!=` |
 | `self-comparison` | error | correctness | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` |
-| `bigdecimal-double-constructor` | error | correctness | `new BigDecimal(double)` floating-point precision loss |
+| `bigdecimal-double-constructor` | error | correctness | Inexact `new BigDecimal(double)` (exact binary values like `0.00`, `2.5` accepted) |
 | `bigdecimal-equals` | error | correctness | `BigDecimal.equals()` compares scale (`1.0 != 1.00`) |
 | `bigdecimal-ignored-result` | error | correctness | Discarded result of an immutable `BigDecimal` operation (e.g. `a.add(b);`) |
 | `bigdecimal-divide-without-rounding` | error | correctness | Exact `BigDecimal.divide()` on constants with a proven non-terminating quotient |

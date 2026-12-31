@@ -156,7 +156,7 @@ Removed keys (`preset`, `default_rules`, `rules_dir`, `enable`, `disable`), unkn
 | `string-equality` | `String` compared with `==`/`!=` | error |
 | `boxed-number-equality` | `Integer`/boxed wrappers compared with `==`/`!=` | error |
 | `self-comparison` | `x == x`, `x.equals(x)`, `Objects.equals(x, x)`, `x = x` | error |
-| `bigdecimal-double-constructor` | `new BigDecimal(0.1)` / `double` precision loss | error |
+| `bigdecimal-double-constructor` | Inexact `new BigDecimal(0.1)` / `double` precision loss (exact values like `0.00`, `2.5` accepted) | error |
 | `bigdecimal-equals` | `BigDecimal.equals()` scale pitfall (`1.0 != 1.00`) | error |
 | `bigdecimal-ignored-result` | Discarded result of an immutable `BigDecimal` operation | error |
 | `bigdecimal-divide-without-rounding` | Proven non-terminating `BigDecimal.divide()` without rounding (`ArithmeticException`) | error |
